@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "anti-openedu-api",
+  "main": "src/index.js",
+  "compatibility_date": "2026-09-29",
+  "workers_dev": true,
+  "vars": {
+    "BOT_USERNAME": "anti_openedu_bot",
+    "PAID_PLAN_PRICE_RUB": "99.00",
+    "PAID_PLAN_DURATION_DAYS": "30"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "anti-openedu-db",
+      "database_id": "756d5c7c-a860-46ee-99c9-8a169cf626b9"
+    }
+  ]
+}

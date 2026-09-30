@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f2f8">
+  <title>AntiOpenEduBot</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="app">
+    <header class="app-header">
+      <img class="brand-mark" src="icons/icon48.png" alt="" aria-hidden="true">
+      <div class="header-copy">
+        <p class="eyebrow">УЧЕБНЫЙ ПОМОЩНИК</p>
+        <h1>AntiOpenEduBot</h1>
+        <p class="subtitle">«Не надо бороться против системы — следует поставить её себе на службу» — Дуглас Адамс</p>
+      </div>
+    </header>
+
+    <div class="guide-toolbar">
+      <button id="guide-toggle" class="button-secondary guide-toggle" type="button" aria-controls="first-use-guide" aria-expanded="false">Инструкция</button>
+    </div>
+
+    <section id="first-use-guide" class="first-use-guide" aria-labelledby="guide-title" hidden>
+      <div class="guide-heading">
+        <h2 id="guide-title">Как пользоваться расширением</h2>
+        <span class="guide-badge">ПЕРВЫЙ ЗАПУСК</span>
+      </div>
+      <ol class="guide-steps">
+        <li>Откройте курс OpenEdu и нужный материал в активной вкладке. Расширение найдёт вопросы в загруженном содержимом.</li>
+        <li>Выберите предмет в списке. Найденные ответы отобразятся в разделе «Найденные ответы».</li>
+        <li>Поиск и просмотр ответов бесплатны. Для автоматического решения тестов и перехода по материалам войдите через Telegram и оформите платный тариф.</li>
+        <li>Выберите интервал от 5 до 20 секунд (по умолчанию — 10) и нажмите «Начать автоматическое решение». Для остановки нажмите «Остановить».</li>
+      </ol>
+      <p class="guide-note">Справку можно открыть снова кнопкой «Инструкция» над карточкой аккаунта.</p>
+      <button id="guide-dismiss" class="button-primary guide-dismiss" type="button">Понятно, начать</button>
+    </section>
+
+    <section class="card account-card" aria-label="Аккаунт и тариф">
+      <div class="account-copy">
+        <h2>Аккаунт</h2>
+        <p id="account-status" class="account-status">Бесплатные функции доступны без входа.</p>
+      </div>
+      <div class="account-controls">
+        <button id="telegram-login" class="button-secondary" type="button">Войти через Telegram</button>
+        <button id="telegram-check" class="button-secondary" type="button" hidden>Проверить привязку</button>
+        <button id="account-refresh" class="button-secondary" type="button" hidden>Обновить тариф</button>
+        <button id="paid-checkout" class="button-primary" type="button" hidden disabled>Подключаю оплату…</button>
+        <button id="account-logout" class="button-quiet" type="button" hidden>Выйти</button>
+        <button id="admin-preview-toggle" class="button-quiet admin-preview-toggle" type="button" aria-pressed="false" hidden>Показать вид пользователя</button>
+      </div>
+    </section>
+
+    <section id="blocked-notice" class="blocked-notice" role="alert" hidden>
+      Доступ к расширению закрыт: вы исключены за распространение материалов без разрешения администратора.
+    </section>
+
+    <section class="card subject-card" aria-label="Выбор предмета">
+      <label class="subject-label" for="subject-select">Предмет</label>
+      <select id="subject-select" class="subject-select" disabled>
+        <option value="">Загружаю список предметов…</option>
+      </select>
+    </section>
+
+    <p id="status" class="status" role="status" aria-live="polite" hidden>Загружаю список предметов…</p>
+
+    <section class="automation-card" aria-labelledby="automation-title">
+      <div class="automation-copy">
+        <h2 id="automation-title">Автоматическое решение</h2>
+        <p id="automation-access-note" class="automation-access-note" role="status">Автоматическое решение недоступно на бесплатной подписке.</p>
+        <div class="automation-settings">
+          <label class="delay-label" for="auto-advance-delay">Интервал между автоматическими действиями</label>
+          <select id="auto-advance-delay" class="delay-select" aria-label="Интервал автоматического решения в секундах">
+            <option value="5">5 секунд</option>
+            <option value="6">6 секунд</option>
+            <option value="7">7 секунд</option>
+            <option value="8">8 секунд</option>
+            <option value="9">9 секунд</option>
+            <option value="10" selected>10 секунд</option>
+            <option value="11">11 секунд</option>
+            <option value="12">12 секунд</option>
+            <option value="13">13 секунд</option>
+            <option value="14">14 секунд</option>
+            <option value="15">15 секунд</option>
+            <option value="16">16 секунд</option>
+            <option value="17">17 секунд</option>
+            <option value="18">18 секунд</option>
+            <option value="19">19 секунд</option>
+            <option value="20">20 секунд</option>
+          </select>
+        </div>
+      </div>
+      <div class="automation-controls">
+        <button id="start-next" class="button-primary" type="button" disabled>Автоматическое решение недоступно</button>
+        <button id="stop-next" class="button-stop" type="button" hidden>Остановить</button>
+      </div>
+    </section>
+
+    <section class="answers-section" aria-labelledby="answers-title">
+      <div class="section-heading">
+        <h2 id="answers-title">Найденные ответы</h2>
+        <span class="section-note">POLYVSP</span>
+      </div>
+      <ol id="results" class="results"></ol>
+      <div id="empty" class="empty" hidden>В этом материале вопросы не найдены.</div>
+      <button id="retry" class="button-secondary" type="button" hidden>Повторить загрузку</button>
+    </section>
+  </main>
+  <script src="backend-config.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

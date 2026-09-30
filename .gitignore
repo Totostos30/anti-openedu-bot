@@ -1,0 +1,28 @@
+# Local secrets and environment configuration
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+secrets.*
+*.pem
+*.key
+*.p12
+
+# Cloudflare/Wrangler and package artifacts
+.wrangler/
+node_modules/
+dist/
+build/
+coverage/
+
+# Local user data and generated artifacts
+*.csv
+*.sqlite
+*.sqlite3
+*.db
+*.zip
+*.log
+*.jsonl
+.DS_Store
+Thumbs.db
