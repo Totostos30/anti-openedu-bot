@@ -100,7 +100,7 @@ npx wrangler d1 execute anti-openedu-db --remote --file=migrations/0007_telegram
 npx wrangler d1 execute anti-openedu-db --remote --file=migrations/0008_extension_update_notice.sql
 ```
 
-Текущий набор инкрементальных миграций заканчивается `0008_extension_update_notice.sql`. Перед каждым remote SQL вызовом сверьте Worker/D1 environment и состояние схемы; не копируйте команды вслепую из handoff. Сначала примените migration 0008, затем разверните Worker, который читает новую таблицу.
+Текущий набор инкрементальных миграций заканчивается `0008_extension_update_notice.sql`. Перед каждым remote SQL вызовом сверьте Worker/D1 environment и состояние схемы; не копируйте команды вслепую из handoff. Migration 0008 уже применена в production; проверенное состояние Worker/D1 и deployment записано в [production deployment record](../docs/PRODUCTION_DEPLOYMENTS.md). Важно: текущий production Worker source имеет другой SHA-256, чем `src/index.js` в Git; перед backend deployment обязательно выясните/сверьте расхождение, не выполняйте blind redeploy.
 
 ## Ручное управление тарифом через D1
 

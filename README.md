@@ -68,5 +68,6 @@ python3 -m json.tool cloudflare-backend/package.json >/dev/null
 - [docs/TECHNICAL_DETAILS.md](docs/TECHNICAL_DETAILS.md) — извлечение и matching.
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — диагностика.
 - [docs/CHANGELOG.md](docs/CHANGELOG.md) — история изменений.
+- [docs/PRODUCTION_DEPLOYMENTS.md](docs/PRODUCTION_DEPLOYMENTS.md) — подтверждённые сведения о production Worker/D1 и замечание о несовпадении live/source checksum.
 - [docs/STORE_AND_SERVER_ENTITLEMENT_DESIGN.md](docs/STORE_AND_SERVER_ENTITLEMENT_DESIGN.md) — план Chrome Web Store и границы серверного контроля платных функций.
 - [docs/CWS_CICD_GUIDE.md](docs/CWS_CICD_GUIDE.md) — настройка GitHub Actions для будущих CWS релизов; пример workflow пока не активирован.

@@ -17,6 +17,7 @@
 - общий security review от 2026-10-01 описан в `docs/SECURITY_AUDIT_2026-10-01.md`; проверка JWT/D1 и ограничения её scope — в `docs/SECURITY_REVIEW_JWT_D1_2026-10-01.md`.
 - security review обнаружил единственного Cloudflare Super Administrator с выключенной 2FA; не считать это устранённым, пока владелец отдельно не подтвердит настройку.
 - обновления Worker в исходниках сами по себе не означают, что их уже развернули.
+- production deployment 2026-10-01: Worker version 20 активна на 100% трафика, migration 0008 применена. Deployed Worker checksum отличается от `cloudflare-backend/src/index.js` в Git; перед backend deployment прочитайте `docs/PRODUCTION_DEPLOYMENTS.md` и не выполняйте blind redeploy.
 - проект CWS distribution/server-side entitlements описан в `docs/STORE_AND_SERVER_ENTITLEMENT_DESIGN.md`; настройка GitHub Actions — в `docs/CWS_CICD_GUIDE.md`. Это design/guide, **workflow не активирован и CWS secrets не настроены**; это не разрешение публиковать extension или менять production Worker/D1.
 
 ## 2. Карта проекта
@@ -73,6 +74,8 @@ Production Worker: `anti-openedu-api` — `https://anti-openedu-api.anti-openedu
 
 Production D1: `anti-openedu-db`, binding `DB`; database ID указан в `cloudflare-backend/wrangler.jsonc`. В D1 есть таблицы `users`, `admins`, `blocked_users`, `login_requests`, `telegram_updates`, `payment_orders`, `purchase_sessions`, `extension_update_notice`.
 
+Последнее подтверждённое состояние Worker/D1, migration 0008 и caveat о source parity записаны в `docs/PRODUCTION_DEPLOYMENTS.md`.
+
 Основные routes в `src/index.js`:
 
 - `GET /health`
@@ -92,7 +95,7 @@ Production D1: `anti-openedu-db`, binding `DB`; database ID указан в `clo
 
 Для **чистой установки** применяйте `cloudflare-backend/schema.sql` один раз; он задаёт актуальные таблицы/колонки. Включите в свежую схему seed только текущего админа `7535117543` (если seed изменится — согласуйте с владельцем).
 
-Историческая `migrations/0002_subscription_admin.sql` создаёт `admins` и добавляет старого администратора `2014907832`. Не запускайте её повторно на актуальном production DB: она может восстановить прежние права. Для старой базы изучите какие migration уже применены, запускайте только пропущенные 0002–0007, после чего сверяйте/переносите admin row на текущий ID отдельной SQL-операцией. Не применяйте `schema.sql` поверх действующей базы и не запускайте `ALTER TABLE` migrations повторно.
+Историческая `migrations/0002_subscription_admin.sql` создаёт `admins` и добавляет старого администратора `2014907832`. Не запускайте её повторно на актуальном production DB: она может восстановить прежние права. Для старой базы изучите какие migration уже применены, запускайте только отсутствующие миграции; production migration 0008 уже применена. После этого сверяйте admin row с текущим ID отдельной SQL-операцией. Не применяйте `schema.sql` поверх действующей базы и не запускайте `ALTER TABLE` migrations повторно.
 
 Доступ к D1/Worker — через текущий Cloudflare connector или авторизованный Wrangler. Всегда сверяйте именно активную среду/аккаунт перед удалёнными SQL, deploy или secret operations. Новые D1 migrations должны быть отдельными, документированными и проверенными на совместимость.
 
@@ -132,5 +135,6 @@ Webhook YooKassa: `https://anti-openedu-api.anti-openedu-bot.workers.dev/api/v1/
 - `docs/TECHNICAL_DETAILS.md` — алгоритмы парсинга/matching.
 - `docs/TROUBLESHOOTING.md` — типовые ошибки.
 - `docs/CHANGELOG.md` — исторические изменения.
+- `docs/PRODUCTION_DEPLOYMENTS.md` — проверенное production-состояние Worker/D1 и замечание о source parity.
 
 Если краткие документы расходятся с текущими исходниками или этим guide, сначала установите актуальное состояние по коду/D1/Worker; затем исправьте документацию в том же изменении.
