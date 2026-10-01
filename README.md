@@ -2,7 +2,7 @@
 
 Chromium Manifest V3 расширение с боковой панелью для OpenEdu и Cloudflare backend с Telegram-аккаунтами, тарифами и платежами YooKassa через СБП.
 
-**Текущая версия расширения:** 1.9.8. Подробный handoff и правила безопасной разработки для следующих Manus-агентов — [AGENTS.md](AGENTS.md). Общий security review — [docs/SECURITY_AUDIT_2026-10-01.md](docs/SECURITY_AUDIT_2026-10-01.md); отдельная проверка JWT/D1 — [docs/SECURITY_REVIEW_JWT_D1_2026-10-01.md](docs/SECURITY_REVIEW_JWT_D1_2026-10-01.md).
+**Текущая версия расширения:** 1.9.9. Подробный handoff и правила безопасной разработки для следующих Manus-агентов — [AGENTS.md](AGENTS.md). Общий security review — [docs/SECURITY_AUDIT_2026-10-01.md](docs/SECURITY_AUDIT_2026-10-01.md); отдельная проверка JWT/D1 — [docs/SECURITY_REVIEW_JWT_D1_2026-10-01.md](docs/SECURITY_REVIEW_JWT_D1_2026-10-01.md).
 
 ## Возможности
 

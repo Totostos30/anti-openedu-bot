@@ -24,7 +24,7 @@
 3. подтверждены ли новые разрешения;
 4. не открыта ли страница `chrome://...`, Web Store или другая системная страница Chromium.
 
-В текущем `manifest.json` используется `host_permissions: ["<all_urls>"]`.
+Курс открыт на `https://apps.openedu.ru`, но содержимое `iframe#unit-iframe` загружается с `https://courses.openedu.ru`. Для внедрения скрипта в iframe оба точных origin должны быть разрешены в `host_permissions`; проект намеренно не использует `<all_urls>`. После добавления разрешения перезагрузите расширение и подтвердите запрос доступа Chromium.
 
 ## `В DOM iframe не найдены блоки problem-header`
 
