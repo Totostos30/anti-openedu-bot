@@ -624,13 +624,49 @@ async function getTestPage(tabId) {
   const frame = await findIframeFrame(tabId, iframeUrl);
   const frameInfo = { tabId, frameId: frame.frameId };
   const problemResults = await chrome.scripting.executeScript({
-      target: { tabId, frameIds: [frame.frameId] },
-      func: () => {
-        const isGenericQuestion = (text) => {
-          const value = (text || '').replace(/[«»„“”"']/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
-          const label = value.replace(/^(?:копия|copy)\s+/, '');
-          return label === 'вопрос' || label.startsWith('вопрос ') || label === 'question' || label.startsWith('question ');
-        };
+    target: { tabId, frameIds: [frame.frameId] },
+    func: () => {
+      const isGenericQuestion = (text) => {
+        const value = (text || '').replace(/[«»„“”"']/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+        const label = value.replace(/^(?:копия|copy)\s+/, '');
+        return label === 'вопрос' || label.startsWith('вопрос ') || label === 'question' || label.startsWith('question ');
+      };
+      const getChoices = (container) => {
+        const inputs = Array.from(container.querySelectorAll('input[type="radio"], input[type="checkbox"]'));
+        const labels = Array.from(container.querySelectorAll('label[for]'));
+        return inputs.map((input, choiceIndex) => {
+          const label = labels.find((item) => item.htmlFor === input.id) || input.closest('label');
+          const text = (label?.textContent || '').trim();
+          return { index: choiceIndex, text };
+        }).filter((choice) => choice.text);
+      };
+      const wrappers = Array.from(document.querySelectorAll('.problem .wrapper-problem-response'));
+      if (wrappers.length) {
+        return wrappers.map((wrapper, index) => {
+          const problem = wrapper.closest('.problem');
+          const textInput = wrapper.querySelector('input[type="text"], textarea');
+          const textLabel = textInput?.id
+            ? wrapper.querySelector(`label[for="${CSS.escape(textInput.id)}"]`)
+            : wrapper.querySelector('.problem-group-label');
+          const hiddenQuestion = problem?.querySelector('input[name="problem_id"]')?.value || '';
+          const question = (wrapper.querySelector('legend')?.textContent || textLabel?.textContent || hiddenQuestion)
+            .replace(/\s+/g, ' ').trim();
+          const choices = getChoices(wrapper);
+          const status = wrapper.querySelector('.status.correct')
+            ? 'correct'
+            : wrapper.querySelector('.status.incorrect') ? 'incorrect' : '';
+          return {
+            index,
+            container: 'wrapper',
+            question,
+            type: textInput ? 'text' : (wrapper.querySelector('input')?.type || ''),
+            choices,
+            status,
+            hasSubmit: Boolean(problem?.querySelector('button.submit'))
+          };
+        }).filter((problem) => problem.question && (problem.choices.length || problem.hasSubmit));
+      }
+
       return Array.from(document.querySelectorAll('.problem')).map((problem, index) => {
         const questionInput = problem.querySelector('input[name="problem_id"]');
         const questionHeader = problem.querySelector('.problem-header');
@@ -648,20 +684,15 @@ async function getTestPage(tabId) {
         const visibleQuestion = (questionCopy.textContent || '').replace(/\s+/g, ' ').trim();
         const question = [hiddenQuestion, headerQuestion, visibleQuestion]
           .find((text) => text && !isGenericQuestion(text)) || '';
-        const inputs = Array.from(problem.querySelectorAll('input[type="radio"], input[type="checkbox"]'));
-        const labels = Array.from(problem.querySelectorAll('label[for]'));
-        const choices = inputs.map((input, choiceIndex) => {
-          const label = labels.find((item) => item.htmlFor === input.id) || input.closest('label');
-          const text = (label?.textContent || '').trim();
-          return { index: choiceIndex, text };
-        }).filter((choice) => choice.text);
+        const choices = getChoices(problem);
         const status = problem.querySelector('.status.correct')
           ? 'correct'
           : problem.querySelector('.status.incorrect') ? 'incorrect' : '';
         return {
           index,
+          container: 'problem',
           question,
-          type: inputs[0]?.type || '',
+          type: problem.querySelector('input')?.type || '',
           choices,
           status,
           hasSubmit: Boolean(problem.querySelector('button.submit'))
@@ -680,7 +711,6 @@ async function getTestPage(tabId) {
     }))
   };
 }
-
 async function clickNextInOpenEduFrame(tabId) {
   const frames = await chrome.webNavigation.getAllFrames({ tabId });
   const courseFrames = frames.filter((frame) => {
@@ -737,6 +767,18 @@ async function scanLoadedIframe(frameInfo) {
         return label === 'вопрос' || label.startsWith('вопрос ') || label === 'question' || label.startsWith('question ');
       };
       const questions = [];
+      const wrappers = Array.from(document.querySelectorAll('.problem .wrapper-problem-response'));
+      for (const wrapper of wrappers) {
+        const textInput = wrapper.querySelector('input[type="text"], textarea');
+        const textLabel = textInput?.id
+          ? wrapper.querySelector(`label[for="${CSS.escape(textInput.id)}"]`)
+          : wrapper.querySelector('.problem-group-label');
+        const hiddenQuestion = wrapper.closest('.problem')?.querySelector('input[name="problem_id"]')?.value || '';
+        const question = clean(wrapper.querySelector('legend')?.textContent || textLabel?.textContent || hiddenQuestion);
+        if (question && !isGenericQuestion(question) && /[А-Яа-яЁё]/.test(question)) questions.push(question);
+      }
+      if (questions.length) return questions;
+
       const problems = Array.from(document.querySelectorAll('.problem'));
       for (const problem of problems) {
         const hiddenQuestion = problem.querySelector('input[name="problem_id"]')?.value || '';
@@ -770,7 +812,6 @@ async function scanLoadedIframe(frameInfo) {
   if (!Array.isArray(questions)) throw new Error('Не удалось получить DOM iframe.');
   return questions;
 }
-
 function normalizeText(text) {
   return text.toLowerCase()
     .replace(/ё/g, 'е')
@@ -883,7 +924,13 @@ function findDirectTestAnswers(question, rows) {
 
 function mapTestAnswersToChoices(problem, answerTexts) {
   const answerKeys = [...new Set(answerTexts.map(normalizeText).filter(Boolean))];
-  if (!answerKeys.length || !problem.choices.length) return null;
+  if (!answerKeys.length) return null;
+
+  if (problem.type === 'text' || problem.type === 'number') {
+    const answer = answerTexts.find((value) => String(value || '').trim());
+    return answer ? { text: String(answer).trim() } : null;
+  }
+  if (!problem.choices.length) return null;
 
   if (problem.type === 'radio') {
     let matches = problem.choices.filter((choice) => answerKeys.includes(choice.key));
@@ -912,28 +959,48 @@ function mapTestAnswersToChoices(problem, answerTexts) {
   return null;
 }
 
-async function submitTestProblem(frameInfo, problemIndex, selectedChoiceIndexes) {
+async function submitTestProblem(frameInfo, problemInfo, selectedChoiceIndexes, shouldSubmit = true) {
   const results = await chrome.scripting.executeScript({
     target: { tabId: frameInfo.tabId, frameIds: [frameInfo.frameId] },
-    func: async (index, selectedIndexes) => {
-      const problem = Array.from(document.querySelectorAll('.problem'))[index];
+    func: async (targetInfo, selectedIndexes, shouldSubmit) => {
+      const wrappers = Array.from(document.querySelectorAll('.problem .wrapper-problem-response'));
+      const problem = targetInfo.container === 'wrapper'
+        ? wrappers[targetInfo.index]
+        : Array.from(document.querySelectorAll('.problem'))[targetInfo.index];
       if (!problem) return { submitted: false, message: 'Блок вопроса больше не найден.' };
       if (problem.querySelector('.status.correct')) return { alreadySubmitted: true, status: 'correct' };
       if (problem.querySelector('.status.incorrect')) return { alreadySubmitted: true, status: 'incorrect' };
 
-      const inputs = Array.from(problem.querySelectorAll('input[type="radio"], input[type="checkbox"]'));
-      if (!inputs.length) return { submitted: false, message: 'Не найдены варианты ответа.' };
-      const selected = new Set(selectedIndexes);
-      inputs.forEach((input, inputIndex) => {
-        const shouldBeChecked = selected.has(inputIndex);
-        if (input.checked !== shouldBeChecked) input.click();
-      });
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      if (inputs.some((input, inputIndex) => input.checked !== selected.has(inputIndex))) {
-        return { submitted: false, message: 'Не удалось выбрать нужные варианты.' };
+      const textInput = problem.querySelector('input[type="text"], textarea');
+      if (targetInfo.type === 'text' || targetInfo.type === 'number') {
+        if (!textInput) return { submitted: false, message: 'Не найдено поле письменного ответа.' };
+        const textAnswer = selectedIndexes?.text;
+        if (!textAnswer) return { submitted: false, message: 'Пустой письменный ответ.' };
+        const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(textInput), 'value')?.set;
+        if (setter) setter.call(textInput, textAnswer);
+        else textInput.value = textAnswer;
+        textInput.dispatchEvent(new Event('input', { bubbles: true }));
+        textInput.dispatchEvent(new Event('change', { bubbles: true }));
+      } else {
+        const inputs = Array.from(problem.querySelectorAll('input[type="radio"], input[type="checkbox"]'));
+        if (!inputs.length) return { submitted: false, message: 'Не найдены варианты ответа.' };
+        const selected = new Set(selectedIndexes);
+        inputs.forEach((input, inputIndex) => {
+          const shouldBeChecked = selected.has(inputIndex);
+          if (input.checked !== shouldBeChecked) input.click();
+        });
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        if (inputs.some((input, inputIndex) => input.checked !== selected.has(inputIndex))) {
+          return { submitted: false, message: 'Не удалось выбрать нужные варианты.' };
+        }
       }
 
-      const submitButton = problem.querySelector('button.submit');
+      if (targetInfo.type === 'text' || targetInfo.type === 'number') {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+
+      if (!shouldSubmit) return { submitted: false, prepared: true };
+      const submitButton = (targetInfo.container === 'wrapper' ? problem.closest('.problem') : problem)?.querySelector('button.submit');
       if (!submitButton) return { submitted: false, message: 'Кнопка отправки вопроса не найдена.' };
       if (submitButton.disabled || submitButton.getAttribute('aria-disabled') === 'true') {
         return { submitted: false, message: 'Кнопка отправки осталась отключена после выбора ответа.' };
@@ -941,25 +1008,28 @@ async function submitTestProblem(frameInfo, problemIndex, selectedChoiceIndexes)
       submitButton.click();
       return { submitted: true };
     },
-    args: [problemIndex, selectedChoiceIndexes]
+    args: [problemInfo, selectedChoiceIndexes, shouldSubmit]
   });
   return results[0]?.result || { submitted: false, message: 'Нет результата выполнения в iframe.' };
 }
 
-async function waitForTestProblemResult(frameInfo, problemIndex, runToken) {
+async function waitForTestProblemResult(frameInfo, problemInfo, runToken) {
   const deadline = Date.now() + 15000;
   while (Date.now() < deadline) {
     if (!nextLoopActive || runToken !== nextLoopToken) return { stopped: true };
     const results = await chrome.scripting.executeScript({
       target: { tabId: frameInfo.tabId, frameIds: [frameInfo.frameId] },
-      func: (index) => {
-        const problem = Array.from(document.querySelectorAll('.problem'))[index];
+      func: (targetInfo) => {
+        const wrappers = Array.from(document.querySelectorAll('.problem .wrapper-problem-response'));
+        const problem = targetInfo.container === 'wrapper'
+          ? wrappers[targetInfo.index]
+          : Array.from(document.querySelectorAll('.problem'))[targetInfo.index];
         if (!problem) return { status: 'missing' };
         if (problem.querySelector('.status.correct')) return { status: 'correct' };
         if (problem.querySelector('.status.incorrect')) return { status: 'incorrect' };
         return { status: '' };
       },
-      args: [problemIndex]
+      args: [problemInfo]
     });
     const result = results[0]?.result;
     if (result?.status) return result;
@@ -1011,13 +1081,42 @@ async function processTestPage(testPage, runToken) {
     plans.push({ problem, selectedChoices });
   }
 
-  for (const { problem, selectedChoices } of plans) {
+  const groupedPlans = plans.filter(({ problem }) => problem.container === 'wrapper');
+  const individualPlans = plans.filter(({ problem }) => problem.container !== 'wrapper');
+  if (groupedPlans.length) {
+    for (const { problem, selectedChoices } of groupedPlans) {
+      if (!nextLoopActive || runToken !== nextLoopToken) return { completed: false, stopped: true };
+      if (Date.now() - lastEntitlementCheckAt >= 60_000 && !await hasAutoPagerEntitlement()) {
+        return { completed: false, stopped: true };
+      }
+      const prepared = await submitTestProblem(testPage.frameInfo, problem, selectedChoices, false);
+      if (!prepared.prepared) {
+        return { completed: false, message: `${prepared.message || 'Не удалось подготовить ответ'} Вопрос: «${problem.question}». Тест оставлен открытым.`, correct, incorrect };
+      }
+    }
+    const first = groupedPlans[0];
+    const submission = await submitTestProblem(testPage.frameInfo, first.problem, first.selectedChoices, true);
+    if (!submission.submitted) {
+      return { completed: false, message: submission.message || 'Не удалось отправить групповой тест; страница оставлена открытой.', correct, incorrect };
+    }
+    for (const { problem } of groupedPlans) {
+      const outcome = await waitForTestProblemResult(testPage.frameInfo, problem, runToken);
+      if (outcome.stopped) return { completed: false, stopped: true };
+      if (outcome.status === 'timeout' || outcome.status === 'missing') {
+        return { completed: false, message: `Не удалось получить результат вопроса «${problem.question}». Оставляю страницу открытой.`, correct, incorrect };
+      }
+      if (outcome.status === 'correct') correct += 1;
+      else if (outcome.status === 'incorrect') incorrect += 1;
+    }
+  }
+
+  for (const { problem, selectedChoices } of individualPlans) {
     if (!nextLoopActive || runToken !== nextLoopToken) return { completed: false, stopped: true };
     if (Date.now() - lastEntitlementCheckAt >= 60_000 && !await hasAutoPagerEntitlement()) {
       return { completed: false, stopped: true };
     }
     setStatus(`Тест: отправляю ответ на вопрос «${problem.question}»…`);
-    const submission = await submitTestProblem(testPage.frameInfo, problem.index, selectedChoices);
+    const submission = await submitTestProblem(testPage.frameInfo, problem, selectedChoices);
     if (submission.alreadySubmitted) {
       if (submission.status === 'correct') correct += 1;
       else incorrect += 1;
@@ -1032,7 +1131,7 @@ async function processTestPage(testPage, runToken) {
       };
     }
 
-    const outcome = await waitForTestProblemResult(testPage.frameInfo, problem.index, runToken);
+    const outcome = await waitForTestProblemResult(testPage.frameInfo, problem, runToken);
     if (outcome.stopped) return { completed: false, stopped: true };
     if (outcome.status === 'timeout' || outcome.status === 'missing') {
       return {
