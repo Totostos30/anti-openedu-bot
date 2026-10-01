@@ -1,11 +1,13 @@
 {
   "manifest_version": 3,
   "name": "AntiOpenEduBot",
-  "version": "1.9.5",
-  "description": "Боковая панель OpenEdu с ответами, Telegram-аккаунтом, оплатой доступа по СБП и настраиваемым автопереходом.",
+  "version": "1.9.6",
+  "description": "Боковая панель OpenEdu с ответами, Telegram-аккаунтом, оплатой доступа по СБП и настраиваемым автоматическим решением.",
   "permissions": ["activeTab", "scripting", "storage", "webNavigation", "sidePanel"],
   "host_permissions": [
-    "<all_urls>"
+    "https://apps.openedu.ru/*",
+    "https://polyvsp.ru/*",
+    "https://anti-openedu-api.anti-openedu-bot.workers.dev/*"
   ],
   "background": {
     "service_worker": "background.js"

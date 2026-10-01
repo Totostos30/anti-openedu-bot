@@ -48,6 +48,7 @@ let activeAccessToken = '';
 let pendingTelegramLogin = null;
 let accountBlocked = false;
 let lastBlockCheckAt = 0;
+let lastEntitlementCheckAt = 0;
 let autoAdvanceDelaySeconds = DEFAULT_AUTO_ADVANCE_DELAY_SECONDS;
 let accountEntitlements = { loggedIn: false, plan: 'free', features: { autoPager: false } };
 let isAdminAccount = false;
@@ -365,7 +366,9 @@ async function checkTelegramLogin() {
 }
 
 async function logoutAccount() {
+  if (nextLoopActive) stopNextLoop();
   activeAccessToken = '';
+  lastEntitlementCheckAt = 0;
   pendingTelegramLogin = null;
   isAdminAccount = false;
   adminPreviewMode = false;
@@ -413,7 +416,7 @@ async function startPaidCheckout() {
     const paymentUrl = new URL(result.confirmationUrl);
     const allowedHosts = ['yoomoney.ru', 'yookassa.ru'];
     const allowedHost = allowedHosts.some((host) => paymentUrl.hostname === host || paymentUrl.hostname.endsWith(`.${host}`));
-    if (paymentUrl.protocol !== 'https:' || !allowedHost) {
+    if (paymentUrl.protocol !== 'https:' || paymentUrl.username || paymentUrl.password || paymentUrl.port || !allowedHost) {
       throw new Error('Получена неподдерживаемая ссылка платёжной страницы.');
     }
     await chrome.tabs.create({ url: paymentUrl.href });
@@ -441,6 +444,7 @@ async function hasAutoPagerEntitlement() {
   }
   try {
     const result = await backendRequest('/api/v1/entitlements', { token: activeAccessToken });
+    lastEntitlementCheckAt = Date.now();
     accountEntitlements = { ...result, loggedIn: true };
     renderAccountPanel();
     if (!result.features?.autoPager) {
@@ -957,6 +961,9 @@ async function processTestPage(testPage, runToken) {
 
   for (const { problem, selectedChoices } of plans) {
     if (!nextLoopActive || runToken !== nextLoopToken) return { completed: false, stopped: true };
+    if (Date.now() - lastEntitlementCheckAt >= 60_000 && !await hasAutoPagerEntitlement()) {
+      return { completed: false, stopped: true };
+    }
     setStatus(`Тест: отправляю ответ на вопрос «${problem.question}»…`);
     const submission = await submitTestProblem(testPage.frameInfo, problem.index, selectedChoices);
     if (submission.alreadySubmitted) {
@@ -1049,15 +1056,28 @@ async function loadSubjectCatalog() {
 }
 
 async function loadQuestionsAutomatically() {
+  const currentRun = ++scanSequence;
+  const tabs = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+  let isOpenEduCourse = false;
+  try {
+    isOpenEduCourse = new URL(tabs[0]?.url || '').origin === 'https://apps.openedu.ru';
+  } catch {
+    // URL не доступен или вкладка не является страницей OpenEdu.
+  }
+  if (!isOpenEduCourse) {
+    renderResults([]);
+    emptyElement.hidden = false;
+    retryButton.hidden = true;
+    setStatus('Откройте страницу курса OpenEdu, чтобы искать ответы.');
+    return;
+  }
   if (accountBlocked) {
-    scanSequence += 1;
     resultsElement.replaceChildren();
     emptyElement.hidden = true;
     retryButton.hidden = true;
     return;
   }
   if (!await checkAccountNotBlocked()) return;
-  const currentRun = ++scanSequence;
   retryButton.hidden = true;
   retryButton.disabled = true;
   const subjectUrl = subjectSelect.value || DEFAULT_SUBJECT_URL;
@@ -1104,6 +1124,7 @@ async function startNextLoop() {
     if (!nextLoopActive || runToken !== nextLoopToken) return;
     setStatus(`Автоматическое решение запущено. Интервал — ${autoAdvanceDelaySeconds} сек.; тест без ответов в таблице будет пропущен.`);
     while (nextLoopActive && runToken === nextLoopToken) {
+      if (Date.now() - lastEntitlementCheckAt >= 60_000 && !await hasAutoPagerEntitlement()) break;
       const currentTab = await getCurrentTab();
       if (currentTab.id !== startingTab.id) {
         throw new Error('Активная вкладка изменилась; цикл остановлен.');
