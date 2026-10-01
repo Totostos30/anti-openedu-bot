@@ -545,6 +545,21 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+.subscription-status {
+  flex: 1 1 100%;
+  margin: 0;
+  padding: 8px 11px;
+  border: 1px solid #dce9df;
+  border-radius: 10px;
+  color: var(--success);
+  background: #f0f7f2;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.4;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
 .account-controls {
   display: flex;
   flex-wrap: wrap;

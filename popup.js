@@ -25,6 +25,7 @@ const telegramCheckButton = document.getElementById('telegram-check');
 const accountLogoutButton = document.getElementById('account-logout');
 const accountRefreshButton = document.getElementById('account-refresh');
 const paidCheckoutButton = document.getElementById('paid-checkout');
+const subscriptionStatusElement = document.getElementById('subscription-status');
 const adminPreviewToggleButton = document.getElementById('admin-preview-toggle');
 const automationAccessNoteElement = document.getElementById('automation-access-note');
 const API_BASE_URL = String(globalThis.APP_CONFIG?.apiBaseUrl || '').replace(/\/+$/, '');
@@ -146,6 +147,15 @@ function renderAutomationAccess() {
   startNextButton.textContent = hasPaidAutomation ? 'Начать автоматическое решение' : 'Автоматическое решение недоступно';
 }
 
+function formatSubscriptionUntil(paidUntilSeconds) {
+  const expirationDate = new Date(paidUntilSeconds * 1000);
+  return new Intl.DateTimeFormat('ru-RU', {
+    dateStyle: 'long',
+    timeStyle: 'short',
+    timeZone: 'Europe/Moscow'
+  }).format(expirationDate);
+}
+
 function renderAccountPanel(note = '') {
   const previewing = isAdminAccount && adminPreviewMode;
   if (accountBlocked) {
@@ -174,8 +184,23 @@ function renderAccountPanel(note = '') {
   telegramCheckButton.hidden = previewing || !pendingTelegramLogin;
   accountRefreshButton.hidden = accountBlocked || previewing || !accountEntitlements.loggedIn;
   accountRefreshButton.disabled = accountBlocked || previewing || !accountEntitlements.loggedIn;
-  const permanentAccess = accountEntitlements.loggedIn && accountEntitlements.plan === 'paid' && accountEntitlements.paidUntil === null;
-  paidCheckoutButton.hidden = accountBlocked || previewing || !accountEntitlements.loggedIn || permanentAccess;
+  const isPaidPlan = accountEntitlements.loggedIn && accountEntitlements.plan === 'paid';
+  const permanentAccess = isPaidPlan && accountEntitlements.paidUntil === null;
+  const paidUntilSeconds = Number(accountEntitlements.paidUntil);
+  const hasFinitePaidUntil = Number.isFinite(paidUntilSeconds);
+  const paidUntilIsActive = hasFinitePaidUntil && paidUntilSeconds > Date.now() / 1000;
+  const activePaidPlan = isPaidPlan && (permanentAccess || paidUntilIsActive || !hasFinitePaidUntil);
+  subscriptionStatusElement.hidden = accountBlocked || previewing || !activePaidPlan;
+  if (!subscriptionStatusElement.hidden) {
+    subscriptionStatusElement.textContent = permanentAccess
+      ? 'Платная подписка активна бессрочно.'
+      : paidUntilIsActive
+        ? `Платная подписка активна до ${formatSubscriptionUntil(paidUntilSeconds)} (МСК).`
+        : 'Платная подписка активна. Срок окончания пока не получен.';
+  } else {
+    subscriptionStatusElement.textContent = '';
+  }
+  paidCheckoutButton.hidden = accountBlocked || previewing || !accountEntitlements.loggedIn || activePaidPlan;
   paidCheckoutButton.disabled = accountBlocked || previewing || !paymentConfig.available;
   const priceLabel = Number.isFinite(Number(paymentConfig.priceRub))
     ? Number(paymentConfig.priceRub).toLocaleString('ru-RU')
