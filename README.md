@@ -2,7 +2,7 @@
 
 Chromium Manifest V3 расширение с боковой панелью для OpenEdu и Cloudflare backend с Telegram-аккаунтами, тарифами и платежами YooKassa через СБП.
 
-**Текущая версия расширения:** 1.9.6. Подробный handoff и правила безопасной разработки для следующих Manus-агентов — [AGENTS.md](AGENTS.md). Результаты security review — [docs/SECURITY_AUDIT_2026-10-01.md](docs/SECURITY_AUDIT_2026-10-01.md).
+**Текущая версия расширения:** 1.9.6. Подробный handoff и правила безопасной разработки для следующих Manus-агентов — [AGENTS.md](AGENTS.md). Общий security review — [docs/SECURITY_AUDIT_2026-10-01.md](docs/SECURITY_AUDIT_2026-10-01.md); отдельная проверка JWT/D1 — [docs/SECURITY_REVIEW_JWT_D1_2026-10-01.md](docs/SECURITY_REVIEW_JWT_D1_2026-10-01.md).
 
 ## Возможности
 
@@ -68,3 +68,4 @@ python3 -m json.tool cloudflare-backend/package.json >/dev/null
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — диагностика.
 - [docs/CHANGELOG.md](docs/CHANGELOG.md) — история изменений.
 - [docs/STORE_AND_SERVER_ENTITLEMENT_DESIGN.md](docs/STORE_AND_SERVER_ENTITLEMENT_DESIGN.md) — план Chrome Web Store и границы серверного контроля платных функций.
+- [docs/CWS_CICD_GUIDE.md](docs/CWS_CICD_GUIDE.md) — настройка GitHub Actions для будущих CWS релизов; пример workflow пока не активирован.

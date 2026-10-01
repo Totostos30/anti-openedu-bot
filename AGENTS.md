@@ -14,8 +14,10 @@
 - в UI единственный admin allowlist ID — `7535117543`; Worker дополнительно сверяет полномочия с D1 `admins` и отдаёт `isAdmin` в entitlements;
 - аккаунт `2014907832` ранее был администратором, но права переданы; не возвращайте его в админы автоматически;
 - не генерируйте ZIP/архивы, если пользователь отдельно не просит: владелец предпочитает получать только изменённые файлы/ссылки на репозиторий;
-- последний security review от 2026-10-01 описан в `docs/SECURITY_AUDIT_2026-10-01.md`; обновления Worker в исходниках сами по себе не означают, что их уже развернули.
-- проект CWS distribution/server-side entitlements описан в `docs/STORE_AND_SERVER_ENTITLEMENT_DESIGN.md`; это план, а не разрешение публиковать extension или изменять production Worker/D1.
+- общий security review от 2026-10-01 описан в `docs/SECURITY_AUDIT_2026-10-01.md`; проверка JWT/D1 и ограничения её scope — в `docs/SECURITY_REVIEW_JWT_D1_2026-10-01.md`.
+- security review обнаружил единственного Cloudflare Super Administrator с выключенной 2FA; не считать это устранённым, пока владелец отдельно не подтвердит настройку.
+- обновления Worker в исходниках сами по себе не означают, что их уже развернули.
+- проект CWS distribution/server-side entitlements описан в `docs/STORE_AND_SERVER_ENTITLEMENT_DESIGN.md`; настройка GitHub Actions — в `docs/CWS_CICD_GUIDE.md`. Это design/guide, **workflow не активирован и CWS secrets не настроены**; это не разрешение публиковать extension или менять production Worker/D1.
 
 ## 2. Карта проекта
 
