@@ -108,6 +108,19 @@ async function readJson(request) {
   }
 }
 
+function normalizeGoogleDriveUrl(value) {
+  const candidate = String(value ?? '').trim();
+  if (!candidate || candidate.length > 2048) return null;
+  try {
+    const url = new URL(candidate);
+    if (url.protocol !== 'https:' || url.hostname !== 'drive.google.com' ||
+        url.username || url.password || url.port) return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
 async function ensureUser(db, telegramId, now, username = null) {
   const telegramUsername = typeof username === 'string' && username.trim()
     ? username.trim().replace(/^@/, '').slice(0, 64)
@@ -205,6 +218,17 @@ async function handleEntitlements(request, env) {
     paidUntil: user.paid_until,
     features: { autoPager: paid, testAutomation: paid }
   });
+}
+
+async function handleExtensionUpdateNotice(env) {
+  if (!env.DB) return json({ error: 'backend_not_configured' }, 503);
+  const notice = await env.DB.prepare(
+    'SELECT drive_url, published_at FROM extension_update_notice WHERE id = 1 AND is_active = 1'
+  ).first();
+  if (!notice) return json({ active: false });
+  const driveUrl = normalizeGoogleDriveUrl(notice.drive_url);
+  if (!driveUrl) return json({ active: false });
+  return json({ active: true, driveUrl, publishedAt: notice.published_at });
 }
 
 function normalizeRubAmount(value) {
@@ -846,8 +870,50 @@ async function handleTelegramWebhook(request, env) {
     }
     const stats = await getAdminStats(env.DB);
     await sendTelegramMessage(env, chatId,
-      `⚙️ Админ-панель\n\nПользователей: ${stats.total}\nПлатный доступ активен: ${stats.activePaid}\nБесплатный/истёкший: ${stats.free}\n\nДля выгрузки нажмите «Выгрузить пользователей» или используйте /export.`,
+      `⚙️ Админ-панель\n\nПользователей: ${stats.total}\nПлатный доступ активен: ${stats.activePaid}\nБесплатный/истёкший: ${stats.free}\n\nДля выгрузки: /export. Для обновления: /update <Google Drive URL>; снять объявление: /update_off.`,
       mainMenuKeyboard(true));
+    return json({ ok: true });
+  }
+
+  if (command === '/update' || command === '/update_off') {
+    if (message.chat?.type !== 'private') {
+      await sendTelegramMessage(env, chatId, 'Уведомление об обновлении можно публиковать только в личном чате с ботом.');
+      return json({ ok: true });
+    }
+    if (!(await isAdminUser(env.DB, telegramId))) {
+      await sendTelegramMessage(env, chatId, 'Команда доступна только администратору.');
+      return json({ ok: true });
+    }
+
+    if (command === '/update_off') {
+      const result = await env.DB.prepare(
+        'UPDATE extension_update_notice SET is_active = 0 WHERE id = 1 AND is_active = 1'
+      ).run();
+      const changed = Number(result.meta?.changes || 0) > 0;
+      await sendTelegramMessage(env, chatId,
+        changed ? 'Уведомление об обновлении скрыто в расширении.' : 'Активного уведомления об обновлении нет.');
+      return json({ ok: true });
+    }
+
+    const driveUrl = normalizeGoogleDriveUrl(payload);
+    if (!driveUrl) {
+      await sendTelegramMessage(env, chatId,
+        'Формат: /update https://drive.google.com/file/d/FILE_ID/view?usp=sharing\nРазрешите доступ к файлу всем, у кого есть ссылка.');
+      return json({ ok: true });
+    }
+
+    const publishedAt = Math.floor(Date.now() / 1000);
+    await env.DB.prepare(
+      `INSERT INTO extension_update_notice (id, drive_url, is_active, published_by, published_at)
+       VALUES (1, ?, 1, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         drive_url = excluded.drive_url,
+         is_active = 1,
+         published_by = excluded.published_by,
+         published_at = excluded.published_at`
+    ).bind(driveUrl, telegramId, publishedAt).run();
+    await sendTelegramMessage(env, chatId,
+      'Уведомление об обновлении опубликовано. Оно появится в расширении при следующей проверке.\nСсылка: ' + driveUrl);
     return json({ ok: true });
   }
 
@@ -1013,7 +1079,7 @@ async function handleTelegramWebhook(request, env) {
   if (command === '/help') {
     let helpText = 'Для входа начните привязку в расширении и откройте созданную им ссылку. /account — сведения об аккаунте. /buy — страница платной подписки с подтверждением и оплатой по СБП.';
     if (await isAdminUser(env.DB, telegramId)) {
-      helpText += '\n/setplan <Telegram_ID> free — назначить бесплатный тариф.\n/setplan <Telegram_ID> paid <дней|forever> — установить платный тариф.\n/grant <Telegram_ID> <дней|forever> — выдать или продлить платный тариф.\n/block <Telegram_ID> — заблокировать пользователя.\n/unblock <Telegram_ID> — снять блокировку.\n/admin — статистика. /export — выгрузить ID, текущий тариф и даты регистрации в CSV.';
+      helpText += '\n/setplan <Telegram_ID> free — назначить бесплатный тариф.\n/setplan <Telegram_ID> paid <дней|forever> — установить платный тариф.\n/grant <Telegram_ID> <дней|forever> — выдать или продлить платный тариф.\n/block <Telegram_ID> — заблокировать пользователя.\n/unblock <Telegram_ID> — снять блокировку.\n/update <ссылка Google Drive> — показать пользователям уведомление об обновлении.\n/update_off — скрыть уведомление.\n/admin — статистика. /export — выгрузить ID, текущий тариф и даты регистрации в CSV.';
     }
     await sendTelegramMessage(env, chatId, helpText, mainMenuKeyboard(await isAdminUser(env.DB, telegramId)));
     return json({ ok: true });
@@ -1028,6 +1094,9 @@ export default {
       const url = new URL(request.url);
       try {
         if (request.method === 'GET' && url.pathname === '/health') return json({ ok: true });
+        if (request.method === 'GET' && url.pathname === '/api/v1/extension-update') {
+          return await handleExtensionUpdateNotice(env);
+        }
         if (request.method === 'GET' && url.pathname === '/api/v1/payments/config') return await handlePaymentConfig(request, env);
         if (request.method === 'POST' && url.pathname === '/api/v1/payments/create') return await handleCreatePayment(request, env);
         if (request.method === 'POST' && url.pathname === '/api/v1/payments/yookassa/webhook') {

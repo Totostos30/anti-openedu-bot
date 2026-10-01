@@ -193,6 +193,46 @@ h1 {
   line-height: 1.5;
 }
 
+.update-notice:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 15px;
+  border: 1px solid #d9e8dc;
+  border-radius: 15px;
+  color: #405d49;
+  background: #f0f7f2;
+  box-shadow: var(--shadow);
+}
+
+.update-notice h2 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.update-notice p {
+  margin: 5px 0 0;
+  color: #64796b;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.update-download {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 14px;
+  border-radius: 11px;
+  font-size: 13px;
+  font-weight: 680;
+  text-align: center;
+  text-decoration: none;
+}
+
 .subject-label {
   display: block;
   margin: 0 0 7px;
@@ -440,6 +480,14 @@ button:disabled {
 }
 
 @media (max-width: 480px) {
+  .update-notice:not([hidden]) {
+    grid-template-columns: 1fr;
+  }
+
+  .update-download {
+    width: 100%;
+  }
+
   .app {
     padding: 14px 12px 22px;
   }

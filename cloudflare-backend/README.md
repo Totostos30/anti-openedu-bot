@@ -20,6 +20,8 @@
 /setplan <Telegram_ID> paid <число_дней|forever>
 /block <Telegram_ID>
 /unblock <Telegram_ID>
+/update <ссылка Google Drive>
+/update_off
 ```
 
 Примеры:
@@ -35,6 +37,8 @@
 ```
 
 В `/grant` срок допускается от 1 до 3650 дней либо `forever` для бессрочного доступа; дни добавляются к действующему ограниченному платному тарифу, а бессрочный тариф остаётся бессрочным. Команда `/setplan` заменяет текущий тариф: `free` сразу снимает платный доступ, а `paid` требует срок от 1 до 3650 дней либо `forever`. `/block` закрывает авторизованному аккаунту доступ к расширению и оплате; блок-лист проверяется сервером также для уже выданных токенов. `/unblock` снимает блокировку. Администраторов блокировать нельзя. Команды принимает только ID из `admins` и только в личном чате; остальные пользователи получают отказ. Так как бесплатный поиск ответов работает без входа, блокировка по Telegram ID применяется к аккаунту после его привязки в расширении; без авторизации сервис не может связать браузер с Telegram ID.
+
+`/update <URL>` публикует для всех установок расширения баннер со ссылкой на новую версию; разрешены только HTTPS-ссылки с хоста `drive.google.com`. Проверьте, что у файла на Google Drive включён доступ по ссылке. Уведомление загружается при запуске расширения; `/update_off` скрывает его. Публичный `GET /api/v1/extension-update` отдаёт только активную ссылку, а публикация/снятие доступны лишь администратору из таблицы `admins`.
 
 Текущий администратор — Telegram ID `7535117543`. Источник истины — таблица `admins` в production D1; клиентская константа в расширении нужна только для отображения admin UI. Миграция `migrations/0002_subscription_admin.sql` — историческая и добавляет прежний ID `2014907832`; **не запускайте её повторно на актуальной базе**, иначе старый аккаунт может получить права снова. Для новых установок `schema.sql` создаёт актуальную схему и добавляет текущего администратора.
 
@@ -93,9 +97,10 @@ npx wrangler d1 execute anti-openedu-db --remote --file=migrations/0004_telegram
 npx wrangler d1 execute anti-openedu-db --remote --file=migrations/0005_user_blocks.sql
 npx wrangler d1 execute anti-openedu-db --remote --file=migrations/0006_telegram_usernames.sql
 npx wrangler d1 execute anti-openedu-db --remote --file=migrations/0007_telegram_username_lookup.sql
+npx wrangler d1 execute anti-openedu-db --remote --file=migrations/0008_extension_update_notice.sql
 ```
 
-Текущий набор инкрементальных миграций заканчивается `0007_telegram_username_lookup.sql`. Перед каждым remote SQL вызовом сверьте Worker/D1 environment и состояние схемы; не копируйте команды вслепую из handoff.
+Текущий набор инкрементальных миграций заканчивается `0008_extension_update_notice.sql`. Перед каждым remote SQL вызовом сверьте Worker/D1 environment и состояние схемы; не копируйте команды вслепую из handoff. Сначала примените migration 0008, затем разверните Worker, который читает новую таблицу.
 
 ## Ручное управление тарифом через D1
 

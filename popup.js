@@ -17,6 +17,8 @@ const startNextButton = document.getElementById('start-next');
 const stopNextButton = document.getElementById('stop-next');
 const accountStatusElement = document.getElementById('account-status');
 const blockedNoticeElement = document.getElementById('blocked-notice');
+const extensionUpdateNoticeElement = document.getElementById('extension-update-notice');
+const extensionUpdateLinkElement = document.getElementById('extension-update-link');
 const subjectSectionElement = document.querySelector('.subject-card');
 const automationSectionElement = document.querySelector('.automation-card');
 const answersSectionElement = document.querySelector('.answers-section');
@@ -132,6 +134,31 @@ async function backendRequest(path, { method = 'GET', body, token = '' } = {}) {
     throw error;
   }
   return result;
+}
+
+function normalizeGoogleDriveUrl(value) {
+  try {
+    const url = new URL(String(value || ''));
+    if (url.protocol !== 'https:' || url.hostname !== 'drive.google.com' ||
+        url.username || url.password || url.port) return '';
+    return url.href;
+  } catch {
+    return '';
+  }
+}
+
+async function loadExtensionUpdateNotice() {
+  extensionUpdateNoticeElement.hidden = true;
+  if (!isBackendConfigured()) return;
+  try {
+    const result = await backendRequest('/api/v1/extension-update');
+    const driveUrl = result.active === true ? normalizeGoogleDriveUrl(result.driveUrl) : '';
+    if (!driveUrl) return;
+    extensionUpdateLinkElement.href = driveUrl;
+    extensionUpdateNoticeElement.hidden = false;
+  } catch {
+    extensionUpdateNoticeElement.hidden = true;
+  }
 }
 
 function renderAutomationAccess() {
@@ -1310,7 +1337,7 @@ stopNextButton.addEventListener('click', stopNextLoop);
 async function initialize() {
   await loadAutoAdvanceDelay();
   await loadFirstUseGuide();
-  await loadPaymentConfig();
+  await Promise.all([loadPaymentConfig(), loadExtensionUpdateNotice()]);
   await loadSubjectCatalog();
   await loadAccountState();
   if (!accountBlocked) await loadQuestionsAutomatically();

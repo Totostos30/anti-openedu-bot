@@ -9,7 +9,7 @@
 Постоянные продуктовые требования:
 
 - интерфейс пастельный и адаптивный;
-- название расширения `AntiOpenEduBot`, текущая версия в `manifest.json` — 1.9.7;
+- название расширения `AntiOpenEduBot`, текущая версия в `manifest.json` — 1.9.8;
 - диагностика iframe и административный предпросмотр видны только админу;
 - в UI единственный admin allowlist ID — `7535117543`; Worker дополнительно сверяет полномочия с D1 `admins` и отдаёт `isAdmin` в entitlements;
 - аккаунт `2014907832` ранее был администратором, но права переданы; не возвращайте его в админы автоматически;
@@ -61,7 +61,7 @@
 - Цены и длительность задаются Worker vars и API; публичный endpoint оплаты при последней проверке вернул `{ available: true, priceRub: "99.00", periodDays: 30 }` (2026-09-30). Это подтверждает настройку checkout, но само по себе не является end-to-end тестом оплаты.
 - Admin ID в клиентском UI: `7535117543`. Клиентский константный ID нужен для сокрытия/показа admin UI, но **не является серверной защитой**. Админские команды и entitlement должны проверяться таблицей `admins` в Worker/D1.
 - Текущий production admin roster после передачи роли был проверен: `7535117543` — admin; старый ID `2014907832` — не admin. Повторно сверяйте таблицу перед изменением прав.
-- Админские Telegram-команды: `/admin`, `/export`, `/grant <ID> <дни|forever>`, `/setplan <ID> free`, `/setplan <ID> paid <дни|forever>`, `/block <ID>`, `/unblock <ID>`.
+- Админские Telegram-команды: `/admin`, `/export`, `/grant <ID> <дни|forever>`, `/setplan <ID> free`, `/setplan <ID> paid <дни|forever>`, `/block <ID>`, `/unblock <ID>`, `/update <Google Drive URL>`, `/update_off`.
 - `/grant` продлевает платный доступ; `/setplan` заменяет текущий тариф. Блокировка применяется сервером к уже существующим access tokens, платежи заблокированным аккаунтам запрещены.
 - CSV включает Telegram ID, username, план, ban flag, дату регистрации и срок тарифа. Перед `/export` Worker может обновить usernames через `getChat` партиями до 40 пользователей; Telegram не гарантирует username для каждого ID.
 - Admin-preview в расширении должен быть привязан к текущему Telegram ID в local storage; при смене/выходе из аккаунта старый preview очищается.
@@ -70,7 +70,7 @@
 
 Production Worker: `anti-openedu-api` — `https://anti-openedu-api.anti-openedu-bot.workers.dev`.
 
-Production D1: `anti-openedu-db`, binding `DB`; database ID указан в `cloudflare-backend/wrangler.jsonc`. В D1 есть таблицы `users`, `admins`, `blocked_users`, `login_requests`, `telegram_updates`, `payment_orders`, `purchase_sessions`.
+Production D1: `anti-openedu-db`, binding `DB`; database ID указан в `cloudflare-backend/wrangler.jsonc`. В D1 есть таблицы `users`, `admins`, `blocked_users`, `login_requests`, `telegram_updates`, `payment_orders`, `purchase_sessions`, `extension_update_notice`.
 
 Основные routes в `src/index.js`:
 
@@ -78,6 +78,7 @@ Production D1: `anti-openedu-db`, binding `DB`; database ID указан в `clo
 - `POST /api/v1/auth/telegram/start`
 - `POST /api/v1/auth/telegram/status`
 - `GET /api/v1/entitlements` (Bearer access token; возвращает plan/features и серверный admin flag)
+- `GET /api/v1/extension-update` (публично отдаёт только активную ссылку Google Drive для баннера обновления)
 - `GET /api/v1/payments/config`
 - `POST /api/v1/payments/create`
 - `POST /api/v1/payments/yookassa/webhook`
