@@ -652,6 +652,8 @@ async function getTestPage(tabId) {
           const question = (wrapper.querySelector('legend')?.textContent || textLabel?.textContent || hiddenQuestion)
             .replace(/\s+/g, ' ').trim();
           const choices = getChoices(wrapper);
+          const wrapperCount = problem ? problem.querySelectorAll('.problem .wrapper-problem-response').length : 1;
+          const submitCount = problem ? problem.querySelectorAll('button.submit').length : 0;
           const status = wrapper.querySelector('.status.correct')
             ? 'correct'
             : wrapper.querySelector('.status.incorrect') ? 'incorrect' : '';
@@ -662,7 +664,9 @@ async function getTestPage(tabId) {
             type: textInput ? 'text' : (wrapper.querySelector('input')?.type || ''),
             choices,
             status,
-            hasSubmit: Boolean(problem?.querySelector('button.submit'))
+            hasSubmit: submitCount > 0,
+            submitCount,
+            submitMode: wrapperCount > 1 && submitCount <= 1 ? 'shared' : 'individual'
           };
         }).filter((problem) => problem.question && (problem.choices.length || problem.hasSubmit));
       }
@@ -1081,8 +1085,11 @@ async function processTestPage(testPage, runToken) {
     plans.push({ problem, selectedChoices });
   }
 
-  const groupedPlans = plans.filter(({ problem }) => problem.container === 'wrapper');
-  const individualPlans = plans.filter(({ problem }) => problem.container !== 'wrapper');
+  const groupedPlans = plans.filter(({ problem }) =>
+    problem.container === 'wrapper' && problem.submitMode === 'shared'
+  );
+  const groupedProblems = new Set(groupedPlans.map(({ problem }) => problem));
+  const individualPlans = plans.filter(({ problem }) => !groupedProblems.has(problem));
   if (groupedPlans.length) {
     for (const { problem, selectedChoices } of groupedPlans) {
       if (!nextLoopActive || runToken !== nextLoopToken) return { completed: false, stopped: true };
