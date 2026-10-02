@@ -20,7 +20,7 @@
 /setplan <Telegram_ID> paid <число_дней|forever>
 /block <Telegram_ID>
 /unblock <Telegram_ID>
-/update <ссылка Google Drive>
+/update с прикреплённым CRX-файлом
 /update_off
 ```
 
@@ -38,7 +38,7 @@
 
 В `/grant` срок допускается от 1 до 3650 дней либо `forever` для бессрочного доступа; дни добавляются к действующему ограниченному платному тарифу, а бессрочный тариф остаётся бессрочным. Команда `/setplan` заменяет текущий тариф: `free` сразу снимает платный доступ, а `paid` требует срок от 1 до 3650 дней либо `forever`. `/block` закрывает авторизованному аккаунту доступ к расширению и оплате; блок-лист проверяется сервером также для уже выданных токенов. `/unblock` снимает блокировку. Администраторов блокировать нельзя. Команды принимает только ID из `admins` и только в личном чате; остальные пользователи получают отказ. Так как бесплатный поиск ответов работает без входа, блокировка по Telegram ID применяется к аккаунту после его привязки в расширении; без авторизации сервис не может связать браузер с Telegram ID.
 
-`/update <URL>` публикует для всех установок расширения баннер со ссылкой на новую версию; разрешены только HTTPS-ссылки с хоста `drive.google.com`. Проверьте, что у файла на Google Drive включён доступ по ссылке. Уведомление загружается при запуске расширения; `/update_off` скрывает его. Публичный `GET /api/v1/extension-update` отдаёт только активную ссылку, а публикация/снятие доступны лишь администратору из таблицы `admins`.
+`/update` принимает прикреплённый CRX-файл в личном чате администратора. Worker сохраняет Telegram `file_id`, рассылает файл всем пользователям и отправляет этот же последний файл новым пользователям при `/start`. Версия берётся из подписи команды, например `/update 2.0.6`. Команда `/update_off` больше не требуется.
 
 Текущий администратор — Telegram ID `7535117543`. Источник истины — таблица `admins` в production D1; клиентская константа в расширении нужна только для отображения admin UI. Миграция `migrations/0002_subscription_admin.sql` — историческая и добавляет прежний ID `2014907832`; **не запускайте её повторно на актуальной базе**, иначе старый аккаунт может получить права снова. Для новых установок `schema.sql` создаёт актуальную схему и добавляет текущего администратора.
 
@@ -98,9 +98,10 @@ npx wrangler d1 execute anti-openedu-db --remote --file=migrations/0005_user_blo
 npx wrangler d1 execute anti-openedu-db --remote --file=migrations/0006_telegram_usernames.sql
 npx wrangler d1 execute anti-openedu-db --remote --file=migrations/0007_telegram_username_lookup.sql
 npx wrangler d1 execute anti-openedu-db --remote --file=migrations/0008_extension_update_notice.sql
+npx wrangler d1 execute anti-openedu-db --remote --file=migrations/0009_extension_release.sql
 ```
 
-Текущий набор инкрементальных миграций заканчивается `0008_extension_update_notice.sql`. Перед каждым remote SQL вызовом сверьте Worker/D1 environment и состояние схемы; не копируйте команды вслепую из handoff. Migration 0008 уже применена в production; проверенное состояние Worker/D1 и deployment записано в [production deployment record](../docs/PRODUCTION_DEPLOYMENTS.md). Важно: текущий production Worker source имеет другой SHA-256, чем `src/index.js` в Git; перед backend deployment обязательно выясните/сверьте расхождение, не выполняйте blind redeploy.
+Текущий набор инкрементальных миграций заканчивается `0009_extension_release.sql`. Перед каждым remote SQL вызовом сверьте Worker/D1 environment и состояние схемы; не копируйте команды вслепую из handoff. Migration 0008 уже применена в production; проверенное состояние Worker/D1 и deployment записано в [production deployment record](../docs/PRODUCTION_DEPLOYMENTS.md). Важно: текущий production Worker source имеет другой SHA-256, чем `src/index.js` в Git; перед backend deployment обязательно выясните/сверьте расхождение, не выполняйте blind redeploy.
 
 ## Ручное управление тарифом через D1
 

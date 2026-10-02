@@ -1,9 +1,15 @@
 {
   "manifest_version": 3,
   "name": "AntiOpenEduBot",
-  "version": "2.0.5",
+  "version": "2.0.6",
   "description": "Боковая панель OpenEdu с ответами, Telegram-аккаунтом, оплатой доступа по СБП и настраиваемым автоматическим решением.",
-  "permissions": ["activeTab", "scripting", "storage", "webNavigation", "sidePanel"],
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "webNavigation",
+    "sidePanel"
+  ],
   "host_permissions": [
     "https://apps.openedu.ru/*",
     "https://courses.openedu.ru/*",

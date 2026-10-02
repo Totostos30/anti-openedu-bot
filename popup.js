@@ -30,8 +30,6 @@ const startNextButton = document.getElementById('start-next');
 const stopNextButton = document.getElementById('stop-next');
 const accountStatusElement = document.getElementById('account-status');
 const blockedNoticeElement = document.getElementById('blocked-notice');
-const extensionUpdateNoticeElement = document.getElementById('extension-update-notice');
-const extensionUpdateLinkElement = document.getElementById('extension-update-link');
 const subjectSectionElement = document.querySelector('.subject-card');
 const automationSectionElement = document.querySelector('.automation-card');
 const answersSectionElement = document.querySelector('.answers-section');
@@ -312,20 +310,6 @@ async function submitBugReport() {
     updateBugReportSubmitState();
   } finally {
     bugReportCancel.disabled = false;
-  }
-}
-
-async function loadExtensionUpdateNotice() {
-  extensionUpdateNoticeElement.hidden = true;
-  if (!isBackendConfigured()) return;
-  try {
-    const result = await backendRequest('/api/v1/extension-update');
-    const driveUrl = result.active === true ? normalizeGoogleDriveUrl(result.driveUrl) : '';
-    if (!driveUrl) return;
-    extensionUpdateLinkElement.href = driveUrl;
-    extensionUpdateNoticeElement.hidden = false;
-  } catch {
-    extensionUpdateNoticeElement.hidden = true;
   }
 }
 
@@ -2044,7 +2028,7 @@ stopNextButton.addEventListener('click', stopNextLoop);
 async function initializeApplication() {
   await loadAutoAdvanceDelay();
   await loadFirstUseGuide();
-  await Promise.all([loadPaymentConfig(), loadExtensionUpdateNotice()]);
+  await loadPaymentConfig();
   await loadSubjectCatalog();
   await loadAccountState();
   if (!accountBlocked) await loadQuestionsAutomatically();
