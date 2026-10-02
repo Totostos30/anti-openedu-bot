@@ -655,3 +655,247 @@ button:disabled {
     font-size: 14px;
   }
 }
+
+
+.welcome-limit {
+  margin: 7px 0 0;
+  padding: 7px 9px;
+  border: 1px solid #ead8c8;
+  border-radius: 10px;
+  color: #795a3b;
+  background: #fff8ef;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.terms-gate[hidden] {
+  display: none;
+}
+
+.terms-gate:not([hidden]) {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 100%;
+  padding: 22px 18px 24px;
+  overflow: auto;
+  color: var(--text);
+  background: var(--canvas);
+}
+
+.terms-gate-heading {
+  width: min(100%, 640px);
+  margin: 0 auto;
+}
+
+.terms-gate-heading h2 {
+  margin: 2px 0 6px;
+  font-size: 22px;
+  line-height: 1.25;
+}
+
+.terms-gate-heading p:not(.eyebrow) {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.terms-scroll {
+  width: min(100%, 640px);
+  max-height: min(46vh, 430px);
+  margin: 14px auto 12px;
+  padding: 14px 15px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.terms-scroll h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.terms-scroll ol {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.terms-scroll p {
+  margin: 11px 0 0;
+  color: var(--muted);
+}
+
+.terms-scroll a {
+  color: var(--accent-hover);
+  font-weight: 650;
+}
+
+.terms-check {
+  display: flex;
+  width: min(100%, 640px);
+  align-items: flex-start;
+  gap: 9px;
+  margin: 6px auto 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.terms-check input {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  accent-color: var(--accent);
+}
+
+.terms-gate > .button-primary,
+.terms-required {
+  width: min(100%, 640px);
+  margin-right: auto;
+  margin-left: auto;
+}
+
+.terms-gate > .button-primary {
+  min-height: 44px;
+  margin-top: 14px;
+}
+
+.terms-required {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+}
+
+
+.bug-report-open {
+  border-color: #ead8c8;
+  color: #795a3b;
+  background: #fff8ef;
+}
+
+.bug-report-open:hover:not(:disabled) {
+  border-color: #d7b995;
+  background: #fff1df;
+}
+
+.bug-report-panel {
+  margin: 0 0 14px;
+  padding: 15px;
+  border: 1px solid #ead8c8;
+  border-radius: 15px;
+  background: #fffaf4;
+  box-shadow: var(--shadow);
+}
+
+.bug-report-panel[hidden] {
+  display: none;
+}
+
+.support-message {
+  margin: 0 0 13px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.bug-report-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.bug-report-description {
+  display: block;
+  width: 100%;
+  min-height: 120px;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 10px 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--surface);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.bug-report-description:focus {
+  outline: 2px solid #d8c3df;
+  outline-offset: 1px;
+}
+
+.bug-report-page {
+  margin: 8px 0 12px;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.bug-report-page-url {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--surface);
+  font: inherit;
+  font-size: 13px;
+}
+
+.bug-report-page-url:focus {
+  outline: 2px solid #d8c3df;
+  outline-offset: 1px;
+}
+
+.bug-report-consent {
+  width: auto;
+  margin: 0;
+  font-size: 12px;
+}
+
+.bug-report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.bug-report-actions button {
+  flex: 1 1 170px;
+  min-height: 40px;
+}
+
+.bug-report-status {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.bug-report-status.error {
+  color: var(--danger);
+}
+
+@media (max-width: 420px) {
+  .guide-toolbar {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+}

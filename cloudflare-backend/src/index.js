@@ -679,6 +679,79 @@ async function sendTelegramDocument(env, chatId, fileName, content, caption) {
   if (!response.ok || !result.ok) throw new Error('Telegram не принял CSV-файл.');
 }
 
+const BUG_REPORT_ADMIN_CHAT_ID = '7535117543';
+const BUG_REPORT_MAX_HTML_BYTES = 1_800_000;
+const BUG_REPORT_MAX_DESCRIPTION_LENGTH = 3500;
+
+function bugReportFileName(value) {
+  const candidate = String(value || '').trim();
+  if (/^bug_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.html$/i.test(candidate)) return candidate;
+  const now = new Date();
+  const pad = (number) => String(number).padStart(2, '0');
+  return `bug_${now.getUTCFullYear()}-${pad(now.getUTCMonth() + 1)}-${pad(now.getUTCDate())}_${pad(now.getUTCHours())}-${pad(now.getUTCMinutes())}-${pad(now.getUTCSeconds())}.html`;
+}
+
+function reportPageUrl(value) {
+  const candidate = String(value || '').trim();
+  if (!candidate || candidate.length > 2048) return '';
+  try {
+    const url = new URL(candidate);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+
+async function handleBugReport(request, env) {
+  if (!env.TELEGRAM_BOT_TOKEN) return json({ error: 'report_not_configured' }, 503);
+  const contentLength = Number(request.headers.get('Content-Length') || 0);
+  if (contentLength > BUG_REPORT_MAX_HTML_BYTES + 300_000) {
+    return json({ error: 'report_too_large', message: 'HTML-снимок слишком большой.' }, 413);
+  }
+  const report = await readJson(request);
+  if (!report || typeof report !== 'object') return json({ error: 'invalid_report' }, 400);
+  const description = typeof report.description === 'string' ? report.description.trim() : '';
+  const iframeHtml = typeof report.iframeHtml === 'string' ? report.iframeHtml : '';
+  if (!description) return json({ error: 'description_required', message: 'Опишите проблему.' }, 400);
+  if (description.length > BUG_REPORT_MAX_DESCRIPTION_LENGTH) {
+    return json({ error: 'description_too_long', message: 'Описание слишком длинное.' }, 400);
+  }
+  if (!iframeHtml || encoder.encode(iframeHtml).byteLength > BUG_REPORT_MAX_HTML_BYTES) {
+    return json({ error: 'report_too_large', message: 'HTML-снимок iframe слишком большой или пустой.' }, 413);
+  }
+  const pageUrl = reportPageUrl(report.pageUrl);
+  const extensionVersion = String(report.extensionVersion || '').slice(0, 32) || 'не указана';
+  const fileName = bugReportFileName(report.fileName);
+  const adminChatId = String(env.BUG_REPORT_ADMIN_CHAT_ID || BUG_REPORT_ADMIN_CHAT_ID);
+  const reportText = [
+    '🐞 Новый отчёт об ошибке AntiOpenEduBot',
+    '',
+    `Версия расширения: ${extensionVersion}`,
+    `Страница: ${pageUrl || 'не определена'}`,
+    `Файл iframe: ${fileName}`,
+    '',
+    'Описание пользователя:',
+    description
+  ].join('\n');
+  try {
+    await telegramApi(env, 'sendMessage', { chat_id: adminChatId, text: reportText });
+    const form = new FormData();
+    form.append('chat_id', adminChatId);
+    form.append('caption', `HTML-снимок iframe к отчёту ${fileName}`);
+    form.append('document', new Blob([iframeHtml], { type: 'text/html;charset=utf-8' }), fileName);
+    const response = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendDocument`, {
+      method: 'POST',
+      body: form
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.ok) throw new Error('Telegram не принял HTML-снимок.');
+  } catch (error) {
+    console.error('Bug report delivery failed:', error.message);
+    return json({ error: 'report_delivery_failed', message: 'Не удалось передать отчёт администратору. Повторите попытку позже.' }, 502);
+  }
+  return json({ ok: true, message: 'Отчёт отправлен администратору Telegram. Спасибо за помощь!' });
+}
+
 async function handleTelegramWebhook(request, env) {
   if (!env.DB || !env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_WEBHOOK_SECRET) {
     return json({ error: 'webhook_not_configured' }, 503);
@@ -1096,6 +1169,9 @@ export default {
         if (request.method === 'GET' && url.pathname === '/health') return json({ ok: true });
         if (request.method === 'GET' && url.pathname === '/api/v1/extension-update') {
           return await handleExtensionUpdateNotice(env);
+        }
+        if (request.method === 'POST' && url.pathname === '/api/v1/report-bug') {
+          return await handleBugReport(request, env);
         }
         if (request.method === 'GET' && url.pathname === '/api/v1/payments/config') return await handlePaymentConfig(request, env);
         if (request.method === 'POST' && url.pathname === '/api/v1/payments/create') return await handleCreatePayment(request, env);

@@ -2,15 +2,28 @@ const QUESTION_CLASS = 'problem-header';
 const CATALOG_URL = 'https://polyvsp.ru/vibpredmet/';
 const POLYVSP_ORIGIN = 'https://polyvsp.ru';
 const DEFAULT_SUBJECT_URL = 'https://polyvsp.ru/rgom/';
-const FRAME_WAIT_TIMEOUT = 10000;
+const FRAME_WAIT_TIMEOUT = 5 * 60 * 1000;
 const FRAME_POLL_INTERVAL = 400;
 const statusElement = document.getElementById('status');
 const guideToggleButton = document.getElementById('guide-toggle');
 const firstUseGuideElement = document.getElementById('first-use-guide');
 const guideDismissButton = document.getElementById('guide-dismiss');
+const bugReportOpenButton = document.getElementById('bug-report-open');
+const bugReportPanel = document.getElementById('bug-report-panel');
+const bugReportDescription = document.getElementById('bug-report-description');
+const bugReportPageUrl = document.getElementById('bug-report-page-url');
+const bugReportPage = document.getElementById('bug-report-page');
+const bugReportConsent = document.getElementById('bug-report-consent');
+const bugReportSubmit = document.getElementById('bug-report-submit');
+const bugReportCancel = document.getElementById('bug-report-cancel');
+const bugReportStatus = document.getElementById('bug-report-status');
 const resultsElement = document.getElementById('results');
 const emptyElement = document.getElementById('empty');
 const retryButton = document.getElementById('retry');
+const termsGateElement = document.getElementById('terms-gate');
+const termsConsentCheckbox = document.getElementById('terms-consent');
+const privacyConsentCheckbox = document.getElementById('privacy-consent');
+const termsAcceptButton = document.getElementById('terms-accept');
 const subjectSelect = document.getElementById('subject-select');
 const autoAdvanceDelaySelect = document.getElementById('auto-advance-delay');
 const startNextButton = document.getElementById('start-next');
@@ -41,7 +54,11 @@ const AUTO_ADVANCE_DELAY_STORAGE_KEY = 'antiOpenEduAutoAdvanceDelaySeconds';
 const ADMIN_PREVIEW_STORAGE_KEY = 'antiOpenEduAdminPreviewMode';
 const ADMIN_PREVIEW_OWNER_STORAGE_KEY = 'antiOpenEduAdminPreviewOwnerTelegramId';
 const FIRST_USE_GUIDE_STORAGE_KEY = 'antiOpenEduFirstUseGuideDismissed';
+const TERMS_ACCEPTANCE_STORAGE_KEY = 'antiOpenEduTermsAcceptance';
+const TERMS_VERSION = '1.0-2026-10-02';
 const DEFAULT_AUTO_ADVANCE_DELAY_SECONDS = 10;
+const TEST_RESULT_WAIT_TIMEOUT = 5 * 60 * 1000;
+const SKIP_DEBUG_DELAY_SECONDS = 5;
 const answerRowsCache = new Map();
 let scanSequence = 0;
 let selectedSubjectName = 'Россия: государственное основание и мировоззрение';
@@ -57,6 +74,7 @@ let accountEntitlements = { loggedIn: false, plan: 'free', features: { autoPager
 let isAdminAccount = false;
 let adminPreviewMode = false;
 let paymentConfig = { available: false, priceRub: '99.00', periodDays: 30 };
+let termsAccepted = false;
 
 function canShowDiagnostics() {
   return isAdminAccount && !adminPreviewMode && !accountBlocked;
@@ -70,6 +88,59 @@ function setStatus(text, isError = false) {
   statusElement.textContent = text;
   statusElement.classList.toggle('error', isError);
   statusElement.hidden = !canShowDiagnostics();
+}
+
+function setTermsGateVisible(visible) {
+  termsGateElement.hidden = !visible;
+  if (visible) {
+    termsConsentCheckbox.checked = false;
+    privacyConsentCheckbox.checked = false;
+    termsAcceptButton.disabled = true;
+    window.setTimeout(() => termsConsentCheckbox.focus(), 0);
+  }
+}
+
+function updateTermsAcceptButton() {
+  termsAcceptButton.disabled = !termsConsentCheckbox.checked || !privacyConsentCheckbox.checked;
+}
+
+async function loadTermsAcceptance() {
+  try {
+    const stored = await chrome.storage.local.get(TERMS_ACCEPTANCE_STORAGE_KEY);
+    const acceptance = stored[TERMS_ACCEPTANCE_STORAGE_KEY];
+    termsAccepted = acceptance?.termsVersion === TERMS_VERSION
+      && acceptance?.termsAccepted === true
+      && acceptance?.privacyConsent === true;
+  } catch {
+    // Fail closed: without a readable acceptance record the application stays blocked.
+    termsAccepted = false;
+  }
+  setTermsGateVisible(!termsAccepted);
+  return termsAccepted;
+}
+
+async function acceptTerms() {
+  if (!termsConsentCheckbox.checked || !privacyConsentCheckbox.checked) return;
+  const acceptance = {
+    termsVersion: TERMS_VERSION,
+    termsAccepted: true,
+    privacyConsent: true,
+    acceptedAt: new Date().toISOString()
+  };
+  try {
+    await chrome.storage.local.set({ [TERMS_ACCEPTANCE_STORAGE_KEY]: acceptance });
+  } catch (error) {
+    termsAccepted = false;
+    setStatus(`Не удалось сохранить согласие. Работа расширения заблокирована: ${error.message}`, true);
+    return;
+  }
+  termsAccepted = true;
+  setTermsGateVisible(false);
+  try {
+    await initializeApplication();
+  } catch (error) {
+    setStatus(`Не удалось загрузить расширение после принятия соглашения: ${error.message}`, true);
+  }
 }
 
 async function loadAutoAdvanceDelay() {
@@ -111,6 +182,15 @@ function waitForAutoAdvanceDelay() {
   return new Promise((resolve) => setTimeout(resolve, autoAdvanceDelaySeconds * 1000));
 }
 
+async function waitBeforeSkipDebug(reason, runToken) {
+  for (let remaining = SKIP_DEBUG_DELAY_SECONDS; remaining > 0; remaining -= 1) {
+    if (!nextLoopActive || runToken !== nextLoopToken) return false;
+    setStatus(`Тест будет пропущен через ${remaining} сек. Причина: ${reason}`, true);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  return nextLoopActive && runToken === nextLoopToken;
+}
+
 function isBackendConfigured() {
   return Boolean(API_BASE_URL && /^https:\/\//i.test(API_BASE_URL));
 }
@@ -144,6 +224,94 @@ function normalizeGoogleDriveUrl(value) {
     return url.href;
   } catch {
     return '';
+  }
+}
+
+function setBugReportStatus(text, isError = false) {
+  bugReportStatus.textContent = text;
+  bugReportStatus.classList.toggle('error', isError);
+  bugReportStatus.hidden = !text;
+}
+
+function normalizeBugReportPageUrl(value) {
+  try {
+    const url = new URL(String(value || '').trim());
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return '';
+    return url.href;
+  } catch {
+    return '';
+  }
+}
+
+function updateBugReportSubmitState() {
+  bugReportSubmit.disabled = !termsAccepted
+    || !bugReportConsent.checked
+    || !bugReportDescription.value.trim()
+    || !normalizeBugReportPageUrl(bugReportPageUrl.value);
+}
+
+function formatBugReportFileName(date = new Date()) {
+  const pad = (value) => String(value).padStart(2, '0');
+  return `bug_${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}.html`;
+}
+
+async function getBugReportPageSnapshot() {
+  const frame = await getLoadedIframeFrame();
+  const htmlResult = await chrome.scripting.executeScript({
+    target: { tabId: frame.tabId, frameIds: [frame.frameId] },
+    func: () => document.documentElement?.outerHTML || ''
+  });
+  const iframeHtml = htmlResult[0]?.result || '';
+  if (!iframeHtml) throw new Error('Не удалось получить HTML-код iframe. Откройте страницу с тестом и повторите попытку.');
+  if (new TextEncoder().encode(iframeHtml).byteLength > 1_800_000) {
+    throw new Error('HTML-снимок iframe слишком большой (лимит 1,8 МБ).');
+  }
+  return { iframeHtml };
+}
+
+async function openBugReportForm() {
+  if (!termsAccepted) return;
+  bugReportPanel.hidden = false;
+  bugReportOpenButton.setAttribute('aria-expanded', 'true');
+  setBugReportStatus('Вставьте ссылку на страницу и опишите проблему. HTML-снимок iframe будет создан при отправке.');
+  bugReportPageUrl.focus();
+  updateBugReportSubmitState();
+}
+
+async function submitBugReport() {
+  if (!termsAccepted || !bugReportConsent.checked) return;
+  const description = bugReportDescription.value.trim();
+  const pageUrl = normalizeBugReportPageUrl(bugReportPageUrl.value);
+  if (!description || !pageUrl) {
+    setBugReportStatus('Укажите корректную ссылку страницы с протоколом http:// или https://.', true);
+    updateBugReportSubmitState();
+    return;
+  }
+  bugReportSubmit.disabled = true;
+  bugReportCancel.disabled = true;
+  setBugReportStatus('Формирую HTML-файл и отправляю отчёт администратору…');
+  try {
+    const snapshot = await getBugReportPageSnapshot();
+    const result = await backendRequest('/api/v1/report-bug', {
+      method: 'POST',
+      body: {
+        description,
+        pageUrl,
+        iframeHtml: snapshot.iframeHtml,
+        fileName: formatBugReportFileName(),
+        extensionVersion: chrome.runtime.getManifest().version
+      }
+    });
+    setBugReportStatus(result.message || 'Отчёт отправлен администратору Telegram. Спасибо за помощь!');
+    bugReportDescription.value = '';
+    bugReportPageUrl.value = '';
+    bugReportConsent.checked = false;
+    updateBugReportSubmitState();
+  } catch (error) {
+    setBugReportStatus(`Не удалось отправить отчёт: ${error.message}`, true);
+    updateBugReportSubmitState();
+  } finally {
+    bugReportCancel.disabled = false;
   }
 }
 
@@ -631,41 +799,125 @@ async function getTestPage(tabId) {
         const label = value.replace(/^(?:копия|copy)\s+/, '');
         return label === 'вопрос' || label.startsWith('вопрос ') || label === 'question' || label.startsWith('question ');
       };
+      const isPlaceholderQuestion = (text) => isGenericQuestion(text) || /^[a-zа-я]\d+$/i.test((text || '').trim());
+      const isQuestionHint = (text) => {
+        const value = (text || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        return value === 'нет ответа'
+          || /^возможно\s+несколько(?:\s|$).*(?:вариант|ответ)/i.test(value)
+          || /^выберите\s+(?:один|несколько)(?:\s|$).*(?:вариант|ответ)/i.test(value);
+      };
+      const isUsableQuestion = (text) => {
+        const value = (text || '').replace(/\s+/g, ' ').trim();
+        return Boolean(value) && !isPlaceholderQuestion(value) && !isQuestionHint(value);
+      };
       const getChoices = (container) => {
         const inputs = Array.from(container.querySelectorAll('input[type="radio"], input[type="checkbox"]'));
         const labels = Array.from(container.querySelectorAll('label[for]'));
-        return inputs.map((input, choiceIndex) => {
+        const inputChoices = inputs.map((input, choiceIndex) => {
           const label = labels.find((item) => item.htmlFor === input.id) || input.closest('label');
           const text = (label?.textContent || '').trim();
           return { index: choiceIndex, text };
         }).filter((choice) => choice.text);
+        const select = container.querySelector('select');
+        if (!select) return inputChoices;
+        return Array.from(select.options)
+          .filter((option) => !option.disabled && !/dummy_default|выберите опцию/i.test(option.value || option.textContent || ''))
+          .map((option, choiceIndex) => ({ index: choiceIndex, text: (option.textContent || '').trim() }))
+          .filter((choice) => choice.text);
       };
-      const wrappers = Array.from(document.querySelectorAll('.problem .wrapper-problem-response'));
+      const getInlineQuestion = (problem) => {
+        const inlineLabels = new Set(Array.from(problem.querySelectorAll('.inline[aria-label]'))
+          .map((element) => (element.previousElementSibling?.textContent || '').replace(/\s+/g, ' ').trim())
+          .filter(Boolean));
+        const copy = problem.cloneNode(true);
+        copy.querySelectorAll('.action, .notification, input, button, script, style, select, .inline, .wrapper-problem-response, .problem-progress')
+          .forEach((element) => element.remove());
+        copy.querySelectorAll('p').forEach((element) => {
+          const text = element.textContent.replace(/\s+/g, ' ').trim();
+          if (!text || /^\d+\s*:\s*$/.test(text) || inlineLabels.has(text)) element.remove();
+        });
+        return (copy.textContent || '').replace(/\s+/g, ' ').trim();
+      };
+      const getWrapperQuestion = (wrapper, problem, fallback) => {
+        const preceding = [];
+        let sibling = wrapper.previousElementSibling;
+        while (sibling) {
+          if (sibling.tagName === 'P') {
+            const text = sibling.textContent.replace(/\s+/g, ' ').trim();
+            if (text && !/^\d+\s*:\s*$/.test(text) && !/открыть рисунок|доступные ответы/i.test(text) && !isQuestionHint(text)) {
+              preceding.unshift(text);
+            }
+          }
+          sibling = sibling.previousElementSibling;
+        }
+        const longPrompt = preceding.find((text) => text.length >= 100);
+        const localLabel = preceding.length ? preceding[preceding.length - 1] : '';
+        if (longPrompt && localLabel && localLabel !== longPrompt) return `${longPrompt} ${localLabel}`;
+        if (longPrompt) return longPrompt;
+        return fallback;
+      };
+      const wrappers = Array.from(document.querySelectorAll('.problem .wrapper-problem-response, .problem .inline[aria-label]'));
       if (wrappers.length) {
         return wrappers.map((wrapper, index) => {
           const problem = wrapper.closest('.problem');
+          const isInline = wrapper.matches('.inline[aria-label]');
           const textInput = wrapper.querySelector('input[type="text"], textarea');
+          const select = wrapper.querySelector('select');
+          const inlineQuestionNumber = isInline
+            ? Number((wrapper.getAttribute('aria-label') || '').match(/\d+/)?.[0])
+            : NaN;
+          const wrapperIndex = problem
+            ? Array.from(problem.querySelectorAll('.wrapper-problem-response, .inline[aria-label]')).indexOf(wrapper)
+            : 0;
+          const selectIndex = isInline && problem
+            ? (Number.isInteger(inlineQuestionNumber) && inlineQuestionNumber > 0
+              ? inlineQuestionNumber - 1
+              : Array.from(problem.querySelectorAll('.inline[aria-label] select')).indexOf(select))
+            : wrapperIndex;
           const textLabel = textInput?.id
             ? wrapper.querySelector(`label[for="${CSS.escape(textInput.id)}"]`)
             : wrapper.querySelector('.problem-group-label');
           const hiddenQuestion = problem?.querySelector('input[name="problem_id"]')?.value || '';
-          const question = (wrapper.querySelector('legend')?.textContent || textLabel?.textContent || hiddenQuestion)
-            .replace(/\s+/g, ' ').trim();
-          const choices = getChoices(wrapper);
-          const wrapperCount = problem ? problem.querySelectorAll('.problem .wrapper-problem-response').length : 1;
+          const context = hiddenQuestion.endsWith(':')
+            ? wrapper.previousElementSibling?.textContent || ''
+            : '';
+          const embeddedQuestion = wrapper.querySelector('p')?.textContent || '';
+          const previousQuestion = wrapper.previousElementSibling?.textContent || '';
+          const fallbackQuestion = [
+            embeddedQuestion,
+            wrapper.querySelector('legend')?.textContent || '',
+            textLabel?.textContent || '',
+            previousQuestion,
+            hiddenQuestion.endsWith(':') ? `${hiddenQuestion} ${context}` : hiddenQuestion
+          ].map((value) => value.replace(/\s+/g, ' ').trim()).find(isUsableQuestion) || '';
+          const question = isInline ? getInlineQuestion(problem) : getWrapperQuestion(wrapper, problem, fallbackQuestion);
+          const choices = isInline && select
+            ? Array.from(select.options)
+              .filter((option) => !option.disabled && !/dummy_default|выберите опцию/i.test(option.value || option.textContent || ''))
+              .map((option, choiceIndex) => ({ index: choiceIndex, text: (option.textContent || '').trim() }))
+              .filter((choice) => choice.text)
+            : getChoices(wrapper);
+          const wrapperCount = problem
+            ? (isInline ? problem.querySelectorAll('.inline[aria-label] select').length : problem.querySelectorAll('.wrapper-problem-response').length)
+            : 1;
           const submitCount = problem ? problem.querySelectorAll('button.submit').length : 0;
           const status = wrapper.querySelector('.status.correct')
             ? 'correct'
             : wrapper.querySelector('.status.incorrect') ? 'incorrect' : '';
           return {
             index,
-            container: 'wrapper',
+            wrapperIndex: !isInline ? Array.from(document.querySelectorAll('.problem .wrapper-problem-response')).indexOf(wrapper) : undefined,
+            container: isInline ? 'inline' : 'wrapper',
+            problemIndex: problem ? Array.from(document.querySelectorAll('.problem')).indexOf(problem) : index,
             question,
-            type: textInput ? 'text' : (wrapper.querySelector('input')?.type || ''),
+            type: textInput ? 'text' : select ? 'select' : (wrapper.querySelector('input')?.type || ''),
+            selectIndex,
+            selectNumber: isInline && Number.isInteger(inlineQuestionNumber) ? inlineQuestionNumber : undefined,
             choices,
             status,
             hasSubmit: submitCount > 0,
             submitCount,
+            groupSize: wrapperCount,
             submitMode: wrapperCount > 1 && submitCount <= 1 ? 'shared' : 'individual'
           };
         }).filter((problem) => problem.question && (problem.choices.length || problem.hasSubmit));
@@ -686,8 +938,9 @@ async function getTestPage(tabId) {
           if (isGenericQuestion(element.textContent)) element.remove();
         });
         const visibleQuestion = (questionCopy.textContent || '').replace(/\s+/g, ' ').trim();
-        const question = [hiddenQuestion, headerQuestion, visibleQuestion]
-          .find((text) => text && !isGenericQuestion(text)) || '';
+        const question = [visibleQuestion, hiddenQuestion, headerQuestion]
+          .map((text) => text.replace(/\s+/g, ' ').trim())
+          .find(isUsableQuestion) || '';
         const choices = getChoices(problem);
         const status = problem.querySelector('.status.correct')
           ? 'correct'
@@ -770,16 +1023,68 @@ async function scanLoadedIframe(frameInfo) {
         const label = value.replace(/^(?:копия|copy)\s+/, '');
         return label === 'вопрос' || label.startsWith('вопрос ') || label === 'question' || label.startsWith('question ');
       };
+      const isPlaceholderQuestion = (text) => isGenericQuestion(text) || /^[a-zа-я]\d+$/i.test(clean(text));
+      const isQuestionHint = (text) => {
+        const value = clean(text).toLowerCase();
+        return value === 'нет ответа'
+          || /^возможно\s+несколько(?:\s|$).*(?:вариант|ответ)/i.test(value)
+          || /^выберите\s+(?:один|несколько)(?:\s|$).*(?:вариант|ответ)/i.test(value);
+      };
+      const isUsableQuestion = (text) => {
+        const value = clean(text);
+        return Boolean(value) && !isPlaceholderQuestion(value) && !isQuestionHint(value);
+      };
+      const getInlineQuestion = (problem) => {
+        const inlineLabels = new Set(Array.from(problem.querySelectorAll('.inline[aria-label]'))
+          .map((element) => clean(element.previousElementSibling?.textContent || ''))
+          .filter(Boolean));
+        const copy = problem.cloneNode(true);
+        copy.querySelectorAll('.action, .notification, input, button, script, style, select, .inline, .wrapper-problem-response, .problem-progress')
+          .forEach((element) => element.remove());
+        copy.querySelectorAll('p').forEach((element) => {
+          const text = clean(element.textContent);
+          if (!text || /^\d+\s*:\s*$/.test(text) || inlineLabels.has(text)) element.remove();
+        });
+        return clean(copy.textContent);
+      };
+      const getWrapperQuestion = (wrapper, problem, fallback) => {
+        const preceding = [];
+        let sibling = wrapper.previousElementSibling;
+        while (sibling) {
+          if (sibling.tagName === 'P') {
+            const text = clean(sibling.textContent);
+            if (text && !/^\d+\s*:\s*$/.test(text) && !/открыть рисунок|доступные ответы/i.test(text) && !isQuestionHint(text)) preceding.unshift(text);
+          }
+          sibling = sibling.previousElementSibling;
+        }
+        const longPrompt = preceding.find((text) => text.length >= 100);
+        const localLabel = preceding.length ? preceding[preceding.length - 1] : '';
+        if (longPrompt && localLabel && localLabel !== longPrompt) return `${longPrompt} ${localLabel}`;
+        if (longPrompt) return longPrompt;
+        return fallback;
+      };
       const questions = [];
-      const wrappers = Array.from(document.querySelectorAll('.problem .wrapper-problem-response'));
+      const wrappers = Array.from(document.querySelectorAll('.problem .wrapper-problem-response, .problem .inline[aria-label]'));
       for (const wrapper of wrappers) {
+        const isInline = wrapper.matches('.inline[aria-label]');
         const textInput = wrapper.querySelector('input[type="text"], textarea');
         const textLabel = textInput?.id
           ? wrapper.querySelector(`label[for="${CSS.escape(textInput.id)}"]`)
           : wrapper.querySelector('.problem-group-label');
         const hiddenQuestion = wrapper.closest('.problem')?.querySelector('input[name="problem_id"]')?.value || '';
-        const question = clean(wrapper.querySelector('legend')?.textContent || textLabel?.textContent || hiddenQuestion);
-        if (question && !isGenericQuestion(question) && /[А-Яа-яЁё]/.test(question)) questions.push(question);
+        const embeddedQuestion = wrapper.querySelector('p')?.textContent || '';
+        const previousQuestion = wrapper.previousElementSibling?.textContent || '';
+        const fallbackQuestion = [
+          embeddedQuestion,
+          wrapper.querySelector('legend')?.textContent || '',
+          textLabel?.textContent || '',
+          previousQuestion,
+          hiddenQuestion
+        ].find(isUsableQuestion) || '';
+        const question = isInline
+          ? getInlineQuestion(wrapper.closest('.problem'))
+          : getWrapperQuestion(wrapper, wrapper.closest('.problem'), fallbackQuestion);
+        if (question && /[А-Яа-яЁё]/.test(question)) questions.push(question);
       }
       if (questions.length) return questions;
 
@@ -797,9 +1102,9 @@ async function scanLoadedIframe(frameInfo) {
           if (isGenericQuestion(element.textContent)) element.remove();
         });
         const visibleQuestion = clean(questionCopy.textContent);
-        const text = [hiddenQuestion, headerQuestion, visibleQuestion]
+        const text = [visibleQuestion, hiddenQuestion, headerQuestion]
           .map(clean)
-          .find((candidate) => candidate && !isGenericQuestion(candidate));
+          .find(isUsableQuestion);
         if (text && /[А-Яа-яЁё]/.test(text)) questions.push(text);
       }
       if (!problems.length) {
@@ -822,6 +1127,82 @@ function normalizeText(text) {
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function containsNormalizedPhrase(text, phrase) {
+  const haystack = ` ${text} `;
+  const needle = ` ${phrase} `;
+  return haystack.includes(needle);
+}
+
+function tokenOverlapScore(first, second) {
+  const firstWords = new Set(first.split(' ').filter(Boolean));
+  const secondWords = new Set(second.split(' ').filter(Boolean));
+  if (!firstWords.size || !secondWords.size) return 0;
+  const common = [...firstWords].filter((word) => secondWords.has(word)).length;
+  return common / Math.max(firstWords.size, secondWords.size);
+}
+
+function levenshteinDistance(first, second) {
+  if (first === second) return 0;
+  if (!first.length) return second.length;
+  if (!second.length) return first.length;
+  let previous = Array.from({ length: second.length + 1 }, (_, index) => index);
+  for (let row = 1; row <= first.length; row += 1) {
+    const current = [row];
+    for (let column = 1; column <= second.length; column += 1) {
+      const substitution = previous[column - 1] + (first[row - 1] === second[column - 1] ? 0 : 1);
+      current[column] = Math.min(current[column - 1] + 1, previous[column] + 1, substitution);
+    }
+    previous = current;
+  }
+  return previous[second.length];
+}
+
+function fuzzyTokenSimilarity(first, second) {
+  if (first === second) return 1;
+  if (first.length < 4 || second.length < 4) return 0;
+  const distance = levenshteinDistance(first, second);
+  const allowedDistance = Math.max(1, Math.floor(Math.max(first.length, second.length) * 0.25));
+  return distance <= allowedDistance
+    ? 1 - distance / Math.max(first.length, second.length)
+    : 0;
+}
+
+function fuzzyTokenOverlapScore(first, second) {
+  const firstWords = first.split(' ').filter((word) => word.length >= 4);
+  const secondWords = second.split(' ').filter((word) => word.length >= 4);
+  if (!firstWords.length || !secondWords.length) return 0;
+  const sourceWords = firstWords.length <= secondWords.length ? firstWords : secondWords;
+  const targetWords = firstWords.length <= secondWords.length ? secondWords : firstWords;
+  const scores = sourceWords.map((word) => Math.max(...targetWords.map((candidate) => fuzzyTokenSimilarity(word, candidate))));
+  return scores.reduce((total, score) => total + score, 0) / scores.length;
+}
+
+function choiceMatchScore(answerKey, choiceKey) {
+  if (answerKey === choiceKey) return 3;
+  if (containsNormalizedPhrase(answerKey, choiceKey) || containsNormalizedPhrase(choiceKey, answerKey)) return 2;
+  const overlap = tokenOverlapScore(answerKey, choiceKey);
+  if (overlap >= 0.6) return 1 + overlap;
+  const fuzzyOverlap = fuzzyTokenOverlapScore(answerKey, choiceKey);
+  return fuzzyOverlap >= 0.75 ? 1 + fuzzyOverlap : 0;
+}
+
+function splitCheckboxAnswerByAnd(answer, choices) {
+  const text = String(answer || '').trim();
+  const key = normalizeText(text);
+  if (!key) return [];
+
+  // Если вся фраза является одним option, «и» — часть ответа, а не разделитель.
+  if (choices.some((choice) => choice.key === key)) return [text];
+
+  const parts = text.split(/\s+и\s+/i).map((part) => part.trim()).filter(Boolean);
+  if (parts.length < 2) return [text];
+
+  const allPartsMatchChoices = parts.every((part) => choices.some((choice) =>
+    choiceMatchScore(normalizeText(part), choice.key) > 0
+  ));
+  return allPartsMatchChoices ? parts : [text];
 }
 
 function getTableRows(table) {
@@ -880,9 +1261,45 @@ async function loadAnswerTable(subjectUrl) {
   if (answerRowsCache.has(subjectUrl)) return answerRowsCache.get(subjectUrl);
   const response = await fetch(subjectUrl, { credentials: 'include' });
   if (!response.ok) throw new Error(`POLYVSP вернул HTTP ${response.status}`);
-  const rows = parseAnswerTable(await response.text());
+  const html = await response.text();
+  let rows;
+  try {
+    rows = parseAnswerTable(html);
+  } catch (error) {
+    const parsedDocument = new DOMParser().parseFromString(html, 'text/html');
+    const childUrls = Array.from(parsedDocument.querySelectorAll('a[href]'))
+      .map((link) => ({
+        text: normalizeText(link.textContent || ''),
+        url: new URL(link.href, subjectUrl).href
+      }))
+      .filter(({ text, url }) =>
+        new URL(url).origin === POLYVSP_ORIGIN &&
+        /(таблиц|тест|ответ)/i.test(text) &&
+        url !== subjectUrl
+      )
+      .map(({ url }) => url);
+
+    let childError = error;
+    for (const childUrl of [...new Set(childUrls)]) {
+      try {
+        const childResponse = await fetch(childUrl, { credentials: 'include' });
+        if (!childResponse.ok) continue;
+        rows = parseAnswerTable(await childResponse.text());
+        break;
+      } catch (childParseError) {
+        childError = childParseError;
+      }
+    }
+    if (!rows) throw childError;
+  }
   answerRowsCache.set(subjectUrl, rows);
   return rows;
+}
+
+function getQuestionPrefix(key) {
+  const words = key.split(' ').filter(Boolean);
+  if (words.length < 4) return key;
+  return words.slice(0, Math.max(4, Math.ceil(words.length / 2))).join(' ');
 }
 
 function findAnswers(question, rows) {
@@ -893,6 +1310,16 @@ function findAnswers(question, rows) {
   );
   if (directMatches.length) {
     return [...new Set(directMatches.map((row) => row.answer))];
+  }
+
+  const prefix = getQuestionPrefix(key);
+  if (prefix !== key) {
+    const prefixMatches = rows.filter((row) =>
+      row.key.startsWith(prefix) || row.key.includes(prefix)
+    );
+    if (prefixMatches.length) {
+      return [...new Set(prefixMatches.map((row) => row.answer))];
+    }
   }
 
   const queryWords = new Set(key.split(' ').filter((word) => word.length > 2));
@@ -919,11 +1346,17 @@ function findDirectTestAnswers(question, rows) {
   let matches = exact.length
     ? exact
     : rows.filter((row) => row.key.includes(key) || key.includes(row.key));
+  if (!matches.length) {
+    const prefix = getQuestionPrefix(key);
+    if (prefix !== key) {
+      matches = rows.filter((row) => row.key.startsWith(prefix) || row.key.includes(prefix));
+    }
+  }
   if (!exact.length && matches.length > 1) {
     const closestLength = Math.min(...matches.map((row) => Math.abs(row.key.length - key.length)));
     matches = matches.filter((row) => Math.abs(row.key.length - key.length) === closestLength);
   }
-  return [...new Set(matches.map((row) => row.answer).filter(Boolean))];
+  return matches.map((row) => row.answer).filter(Boolean);
 }
 
 function mapTestAnswersToChoices(problem, answerTexts) {
@@ -936,28 +1369,133 @@ function mapTestAnswersToChoices(problem, answerTexts) {
   }
   if (!problem.choices.length) return null;
 
-  if (problem.type === 'radio') {
-    let matches = problem.choices.filter((choice) => answerKeys.includes(choice.key));
-    if (!matches.length) {
-      matches = problem.choices.filter((choice) => answerKeys.some((answer) => answer.includes(choice.key)));
+  if (problem.type === 'select') {
+    const optionIndex = Number.isInteger(problem.selectIndex) ? problem.selectIndex : 0;
+    const groupSize = Number.isInteger(problem.groupSize) ? problem.groupSize : 1;
+    const candidates = [];
+    for (const answer of answerTexts) {
+      const text = String(answer || '').trim();
+      if (!text) continue;
+
+      // Формат базы: «1: ответ 1 2: ответ 2 ...». Номера имеют приоритет
+      // над любыми знаками препинания внутри самих вариантов.
+      const numbered = [...text.matchAll(/(?:^|\s)(\d+)\s*[:.)-]\s*/g)];
+      if (numbered.length >= 2) {
+        const numberedParts = new Map();
+        numbered.forEach((match, index) => {
+          const start = match.index + match[0].length;
+          const end = numbered[index + 1]?.index ?? text.length;
+          const part = text.slice(start, end).trim();
+          if (part) numberedParts.set(Number(match[1]) - 1, part);
+        });
+        if (numberedParts.has(optionIndex)) candidates.push(numberedParts.get(optionIndex));
+        continue;
+      }
+
+      // Для групповых select допускаем запятую, точку с запятой и переносы,
+      // но используем разделение только если части похожи на реальные option.
+      const separators = groupSize > 1 ? /[,;\n|]/ : /[;\n|]/;
+      const parts = text.split(separators).map((part) => part.trim()).filter(Boolean);
+      if (parts.length > 1) {
+        const matchingParts = parts.filter((part) => problem.choices.some((choice) =>
+          choiceMatchScore(normalizeText(part), choice.key) > 0
+        ));
+        if (matchingParts.length === parts.length || parts.length >= groupSize) {
+          candidates.push(parts[optionIndex] || parts[parts.length - 1]);
+          continue;
+        }
+      }
+
+      // Ответы без разделителей: выделяем варианты по их фактическому
+      // присутствию среди option текущего задания.
+      const answerKey = normalizeText(text);
+      const embeddedOptions = problem.choices
+        .map((choice) => ({ choice, position: answerKey.indexOf(choice.key) }))
+        .filter(({ position }) => position >= 0)
+        .sort((first, second) => first.position - second.position);
+      candidates.push(embeddedOptions[optionIndex]?.choice.text || text);
     }
-    return matches.length === 1 ? [matches[0].index] : null;
+    for (const candidate of candidates) {
+      const key = normalizeText(candidate);
+      const matches = problem.choices
+        .map((choice) => ({ choice, score: choiceMatchScore(key, choice.key) }))
+        .filter(({ score }) => score > 0);
+      if (matches.length) {
+        matches.sort((first, second) =>
+          second.score - first.score || second.choice.key.length - first.choice.key.length
+        );
+        return [matches[0].choice.index];
+      }
+    }
+    return null;
+  }
+
+  if (problem.type === 'radio') {
+    const votes = new Map();
+    for (const answer of answerTexts) {
+      const answerKey = normalizeText(answer);
+      const matches = problem.choices
+        .map((choice) => ({ choice, score: choiceMatchScore(answerKey, choice.key) }))
+        .filter(({ score }) => score > 0);
+      if (!matches.length) continue;
+      matches.sort((first, second) =>
+        second.score - first.score || second.choice.key.length - first.choice.key.length
+      );
+      const choice = matches[0].choice;
+      const current = votes.get(choice.index) || { count: 0, answerLength: 0 };
+      current.count += 1;
+      current.answerLength = Math.max(current.answerLength, answerKey.length);
+      votes.set(choice.index, current);
+    }
+    if (!votes.size) return null;
+    const best = [...votes.entries()].sort((first, second) =>
+      second[1].count - first[1].count || second[1].answerLength - first[1].answerLength
+    );
+    return [best[0][0]];
   }
 
   if (problem.type === 'checkbox') {
-    const combinedAnswer = answerKeys.join(' ');
-    const selected = problem.choices.filter((choice) =>
-      answerKeys.some((answer) => answer === choice.key || answer.includes(choice.key)) ||
-      combinedAnswer.includes(choice.key)
-    );
-    const everyAnswerMapsToAnOption = answerKeys.every((answer) =>
-      problem.choices.some((choice) =>
-        answer === choice.key || answer.includes(choice.key) || choice.key.includes(answer)
-      )
-    );
-    return selected.length && everyAnswerMapsToAnOption
-      ? selected.map((choice) => choice.index)
-      : null;
+    const candidates = answerTexts.map((answerText) => {
+      const rawAnswer = String(answerText || '').trim();
+      let rawParts = rawAnswer.split(/[;\n|]/).map((part) => part.trim()).filter(Boolean);
+      if (rawParts.length <= 1 && problem.choices.length > 1 && rawAnswer.includes(',')) {
+        const commaParts = rawAnswer.split(',').map((part) => part.trim()).filter(Boolean);
+        const matchingCommaParts = commaParts.filter((part) => problem.choices.some((choice) =>
+          choiceMatchScore(normalizeText(part), choice.key) > 0
+        ));
+        // Запятую считаем разделителем только когда каждая часть похожа
+        // на отдельный вариант. Иначе запятая остаётся частью ответа.
+        if (commaParts.length > 1 && matchingCommaParts.length === commaParts.length) {
+          rawParts = commaParts;
+        }
+      }
+      if (rawParts.length === 1) {
+        rawParts = splitCheckboxAnswerByAnd(rawParts[0], problem.choices);
+      }
+      const parts = rawParts.map(normalizeText).filter(Boolean);
+      const selected = parts.flatMap((answer) => {
+        const matches = problem.choices
+          .map((choice) => ({ choice, score: choiceMatchScore(answer, choice.key) }))
+          .filter(({ score }) => score > 0)
+          .sort((first, second) =>
+            second.score - first.score || second.choice.key.length - first.choice.key.length
+          );
+        return matches.length ? [matches[0].choice] : [];
+      });
+      return { answer: parts.join(' '), selected: [...new Map(selected.map((choice) => [choice.index, choice])).values()] };
+    }).filter((candidate) => candidate.selected.length);
+    if (!candidates.length) return null;
+
+    // Дубликаты вопроса в базе могут содержать разные версии ответа.
+    // Не объединяем несколько составных строк: это могло выбрать все checkbox.
+    const largestSetSize = Math.max(...candidates.map((candidate) => candidate.selected.length));
+    if (largestSetSize > 1) {
+      const best = candidates.find((candidate) => candidate.selected.length === largestSetSize);
+      return best.selected.map((choice) => choice.index);
+    }
+
+    // Если строки содержат по одному варианту, объединяем их как набор ответа.
+    return [...new Set(candidates.flatMap((candidate) => candidate.selected.map((choice) => choice.index)))];
   }
 
   return null;
@@ -968,12 +1506,18 @@ async function submitTestProblem(frameInfo, problemInfo, selectedChoiceIndexes, 
     target: { tabId: frameInfo.tabId, frameIds: [frameInfo.frameId] },
     func: async (targetInfo, selectedIndexes, shouldSubmit) => {
       const wrappers = Array.from(document.querySelectorAll('.problem .wrapper-problem-response'));
+      const problems = Array.from(document.querySelectorAll('.problem'));
       const problem = targetInfo.container === 'wrapper'
-        ? wrappers[targetInfo.index]
-        : Array.from(document.querySelectorAll('.problem'))[targetInfo.index];
+        ? wrappers[targetInfo.wrapperIndex ?? targetInfo.index]
+        : problems[targetInfo.problemIndex ?? targetInfo.index];
       if (!problem) return { submitted: false, message: 'Блок вопроса больше не найден.' };
-      if (problem.querySelector('.status.correct')) return { alreadySubmitted: true, status: 'correct' };
-      if (problem.querySelector('.status.incorrect')) return { alreadySubmitted: true, status: 'incorrect' };
+      const scope = problem.closest('.problem') || problem;
+      if (scope.querySelector('.status.correct, .choicegroup_correct')) {
+        return { alreadySubmitted: true, status: 'correct' };
+      }
+      if (scope.querySelector('.status.incorrect, .choicegroup_incorrect')) {
+        return { alreadySubmitted: true, status: 'incorrect' };
+      }
 
       const textInput = problem.querySelector('input[type="text"], textarea');
       if (targetInfo.type === 'text' || targetInfo.type === 'number') {
@@ -985,6 +1529,27 @@ async function submitTestProblem(frameInfo, problemInfo, selectedChoiceIndexes, 
         else textInput.value = textAnswer;
         textInput.dispatchEvent(new Event('input', { bubbles: true }));
         textInput.dispatchEvent(new Event('change', { bubbles: true }));
+      } else if (targetInfo.type === 'select') {
+        const inlineGroups = targetInfo.container === 'inline'
+          ? Array.from(problem.querySelectorAll('.inline[aria-label]'))
+          : [];
+        const numberedGroup = Number.isInteger(targetInfo.selectNumber)
+          ? inlineGroups.find((group) => Number((group.getAttribute('aria-label') || '').match(/\d+/)?.[0]) === targetInfo.selectNumber)
+          : null;
+        const inlineSelects = inlineGroups.map((group) => group.querySelector('select')).filter(Boolean);
+        const select = numberedGroup?.querySelector('select')
+          || inlineSelects[targetInfo.selectIndex]
+          || problem.querySelector('select');
+        const options = select
+          ? Array.from(select.options).filter((option) => !option.disabled && !/dummy_default|выберите опцию/i.test(option.value || option.textContent || ''))
+          : [];
+        const selectedOption = options[selectedIndexes?.[0]];
+        if (!select || !selectedOption) return { submitted: false, message: 'Не найден нужный вариант выпадающего списка.' };
+        const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(select), 'value')?.set;
+        if (setter) setter.call(select, selectedOption.value);
+        else select.value = selectedOption.value;
+        select.dispatchEvent(new Event('input', { bubbles: true }));
+        select.dispatchEvent(new Event('change', { bubbles: true }));
       } else {
         const inputs = Array.from(problem.querySelectorAll('input[type="radio"], input[type="checkbox"]'));
         if (!inputs.length) return { submitted: false, message: 'Не найдены варианты ответа.' };
@@ -1018,19 +1583,32 @@ async function submitTestProblem(frameInfo, problemInfo, selectedChoiceIndexes, 
 }
 
 async function waitForTestProblemResult(frameInfo, problemInfo, runToken) {
-  const deadline = Date.now() + 15000;
+  const deadline = Date.now() + TEST_RESULT_WAIT_TIMEOUT;
   while (Date.now() < deadline) {
     if (!nextLoopActive || runToken !== nextLoopToken) return { stopped: true };
     const results = await chrome.scripting.executeScript({
       target: { tabId: frameInfo.tabId, frameIds: [frameInfo.frameId] },
       func: (targetInfo) => {
         const wrappers = Array.from(document.querySelectorAll('.problem .wrapper-problem-response'));
+        const problems = Array.from(document.querySelectorAll('.problem'));
         const problem = targetInfo.container === 'wrapper'
-          ? wrappers[targetInfo.index]
-          : Array.from(document.querySelectorAll('.problem'))[targetInfo.index];
+          ? wrappers[targetInfo.wrapperIndex ?? targetInfo.index]
+          : problems[targetInfo.problemIndex ?? targetInfo.index];
         if (!problem) return { status: 'missing' };
-        if (problem.querySelector('.status.correct')) return { status: 'correct' };
-        if (problem.querySelector('.status.incorrect')) return { status: 'incorrect' };
+        const scope = problem.closest('.problem') || problem;
+        if (scope.querySelector('.status.correct')) return { status: 'correct' };
+        if (scope.querySelector('.status.incorrect')) return { status: 'incorrect' };
+        if (scope.querySelector('.choicegroup_correct')) return { status: 'correct' };
+        if (scope.querySelector('.choicegroup_incorrect')) return { status: 'incorrect' };
+        const statusText = Array.from(scope.querySelectorAll('.status, .notification-message'))
+          .map((element) => (element.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase())
+          .join(' ');
+        if (/\bверно\b|правильн(?:ый|ого|ому|ым|ые|ых) ответ/.test(statusText)) {
+          return { status: 'correct' };
+        }
+        if (/\bневерно\b|неправильн(?:ый|ого|ому|ым|ые|ых) ответ/.test(statusText)) {
+          return { status: 'incorrect' };
+        }
         return { status: '' };
       },
       args: [problemInfo]
@@ -1050,6 +1628,7 @@ async function processTestPage(testPage, runToken) {
   let correct = 0;
   let incorrect = 0;
   const plans = [];
+  const skipped = [];
 
   for (const problem of testPage.problems) {
     if (!nextLoopActive || runToken !== nextLoopToken) return { completed: false, stopped: true };
@@ -1065,55 +1644,53 @@ async function processTestPage(testPage, runToken) {
     const answers = findDirectTestAnswers(problem.question, answerRows);
     const selectedChoices = mapTestAnswersToChoices(problem, answers);
     if (!answers.length) {
-      return {
-        completed: false,
-        skipped: true,
-        message: `В таблице нет ответа на вопрос «${problem.question}»; пропускаю тест.`,
-        correct,
-        incorrect
-      };
+      skipped.push(`В таблице нет ответа на вопрос «${problem.question}»`);
+      continue;
     }
     if (!selectedChoices) {
-      return {
-        completed: false,
-        skipped: true,
-        message: `Ответ для вопроса «${problem.question}» не удалось однозначно сопоставить; пропускаю тест.`,
-        correct,
-        incorrect
-      };
+      skipped.push(`Ответ для вопроса «${problem.question}» не удалось однозначно сопоставить`);
+      continue;
     }
     plans.push({ problem, selectedChoices });
   }
 
   const groupedPlans = plans.filter(({ problem }) =>
-    problem.container === 'wrapper' && problem.submitMode === 'shared'
+    (problem.container === 'wrapper' || problem.container === 'inline') && problem.submitMode === 'shared'
   );
   const groupedProblems = new Set(groupedPlans.map(({ problem }) => problem));
   const individualPlans = plans.filter(({ problem }) => !groupedProblems.has(problem));
   if (groupedPlans.length) {
-    for (const { problem, selectedChoices } of groupedPlans) {
+    const preparedPlans = [];
+    for (const plan of groupedPlans) {
+      const { problem, selectedChoices } = plan;
       if (!nextLoopActive || runToken !== nextLoopToken) return { completed: false, stopped: true };
       if (Date.now() - lastEntitlementCheckAt >= 60_000 && !await hasAutoPagerEntitlement()) {
         return { completed: false, stopped: true };
       }
       const prepared = await submitTestProblem(testPage.frameInfo, problem, selectedChoices, false);
       if (!prepared.prepared) {
-        return { completed: false, message: `${prepared.message || 'Не удалось подготовить ответ'} Вопрос: «${problem.question}». Тест оставлен открытым.`, correct, incorrect };
+        skipped.push(`${prepared.message || 'Не удалось подготовить ответ'} Вопрос: «${problem.question}»`);
+        continue;
       }
+      preparedPlans.push(plan);
     }
-    const first = groupedPlans[0];
-    const submission = await submitTestProblem(testPage.frameInfo, first.problem, first.selectedChoices, true);
-    if (!submission.submitted) {
-      return { completed: false, message: submission.message || 'Не удалось отправить групповой тест; страница оставлена открытой.', correct, incorrect };
-    }
-    for (const { problem } of groupedPlans) {
-      const outcome = await waitForTestProblemResult(testPage.frameInfo, problem, runToken);
-      if (outcome.stopped) return { completed: false, stopped: true };
-      if (outcome.status === 'timeout' || outcome.status === 'missing') {
-        return { completed: false, message: `Не удалось получить результат вопроса «${problem.question}». Оставляю страницу открытой.`, correct, incorrect };
+    if (preparedPlans.length) {
+      const first = preparedPlans[0];
+      const submission = await submitTestProblem(testPage.frameInfo, first.problem, first.selectedChoices, true);
+      if (!submission.submitted) {
+        preparedPlans.forEach(({ problem }) => skipped.push(`${submission.message || 'Не удалось отправить групповой тест'} Вопрос: «${problem.question}»`));
+      } else {
+        for (const { problem } of preparedPlans) {
+          const outcome = await waitForTestProblemResult(testPage.frameInfo, problem, runToken);
+          if (outcome.stopped) return { completed: false, stopped: true };
+          if (outcome.status === 'timeout' || outcome.status === 'missing') {
+            skipped.push(`Не удалось получить результат вопроса «${problem.question}»`);
+            continue;
+          }
+          if (outcome.status === 'correct') correct += 1;
+          else if (outcome.status === 'incorrect') incorrect += 1;
+        }
       }
-      if (outcome.status === 'correct') correct += 1;
-      else if (outcome.status === 'incorrect') incorrect += 1;
     }
   }
 
@@ -1130,27 +1707,28 @@ async function processTestPage(testPage, runToken) {
       continue;
     }
     if (!submission.submitted) {
-      return {
-        completed: false,
-        message: `${submission.message || 'Не удалось отправить ответ'} Вопрос: «${problem.question}». Тест оставлен открытым.`,
-        correct,
-        incorrect
-      };
+      skipped.push(`${submission.message || 'Не удалось отправить ответ'} Вопрос: «${problem.question}»`);
+      continue;
     }
 
     const outcome = await waitForTestProblemResult(testPage.frameInfo, problem, runToken);
     if (outcome.stopped) return { completed: false, stopped: true };
     if (outcome.status === 'timeout' || outcome.status === 'missing') {
-      return {
-        completed: false,
-        message: `Не удалось получить результат отправки вопроса «${problem.question}». Оставляю страницу открытой.`
-      };
+      skipped.push(`Не удалось получить результат отправки вопроса «${problem.question}»`);
+      continue;
     }
     if (outcome.status === 'correct') correct += 1;
     else if (outcome.status === 'incorrect') incorrect += 1;
   }
 
-  return { completed: true, correct, incorrect, total: testPage.problems.length };
+  return {
+    completed: true,
+    correct,
+    incorrect,
+    total: testPage.problems.length,
+    skipped,
+    message: skipped.length ? `Пропущено вопросов: ${skipped.length}. ${skipped.join('; ')}` : ''
+  };
 }
 
 function getSubjectCatalog(html) {
@@ -1214,6 +1792,7 @@ async function loadSubjectCatalog() {
 }
 
 async function loadQuestionsAutomatically() {
+  if (!termsAccepted) return;
   const currentRun = ++scanSequence;
   const tabs = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
   let isOpenEduCourse = false;
@@ -1269,6 +1848,7 @@ async function loadQuestionsAutomatically() {
 }
 
 async function startNextLoop() {
+  if (!termsAccepted) return;
   if (nextLoopActive || accountBlocked) return;
   if (!await hasAutoPagerEntitlement()) return;
   nextLoopActive = true;
@@ -1289,17 +1869,18 @@ async function startNextLoop() {
       }
       const testPage = await getTestPage(startingTab.id);
       if (!nextLoopActive || runToken !== nextLoopToken) break;
-      if (testPage.problems.length) {
-        setStatus(`Обнаружен тест: обрабатываю ${testPage.problems.length} вопросов…`);
-        const testResult = await processTestPage(testPage, runToken);
-        if (testResult.stopped || !nextLoopActive || runToken !== nextLoopToken) break;
-        if (!testResult.completed) {
-          if (!testResult.skipped) {
-            setStatus(testResult.message || 'Тест не обработан полностью; оставляю страницу открытой.', true);
-            break;
-          }
-          setStatus(testResult.message);
-          const skipResult = await clickNextInOpenEduFrame(startingTab.id);
+        if (testPage.problems.length) {
+          setStatus(`Обнаружен тест: обрабатываю ${testPage.problems.length} вопросов…`);
+          const testResult = await processTestPage(testPage, runToken);
+          if (testResult.stopped || !nextLoopActive || runToken !== nextLoopToken) break;
+          if (!testResult.completed) {
+            if (!testResult.skipped) {
+              setStatus(testResult.message || 'Тест не обработан полностью; оставляю страницу открытой.', true);
+              break;
+            }
+            setStatus(testResult.message);
+            if (!await waitBeforeSkipDebug(testResult.message, runToken)) break;
+            const skipResult = await clickNextInOpenEduFrame(startingTab.id);
           if (!skipResult?.clicked) {
             setStatus(`${testResult.message} Не удалось перейти дальше: ${skipResult?.message || 'кнопка «Далее» не найдена.'}`, true);
             break;
@@ -1314,7 +1895,10 @@ async function startNextLoop() {
           }
           continue;
         }
-        setStatus(`Тест обработан: верно ${testResult.correct}, неверно ${testResult.incorrect} из ${testResult.total}.`);
+        const skippedSuffix = testResult.skipped?.length
+          ? ` Пропущено вопросов: ${testResult.skipped.length}. Остальные обработаны.`
+          : '';
+        setStatus(`Тест обработан: верно ${testResult.correct}, неверно ${testResult.incorrect} из ${testResult.total}.${skippedSuffix}`);
       } else {
         setStatus(`В iframe не найдены тестовые вопросы. Жду ${autoAdvanceDelaySeconds} сек. (${clickCount} переходов выполнено).`);
       }
@@ -1342,6 +1926,7 @@ async function startNextLoop() {
             break;
           }
           setStatus(testResult.message);
+          if (!await waitBeforeSkipDebug(testResult.message, runToken)) break;
           const skipResult = await clickNextInOpenEduFrame(startingTab.id);
           if (!skipResult?.clicked) {
             setStatus(`${testResult.message} Не удалось перейти дальше: ${skipResult?.message || 'кнопка «Далее» не найдена.'}`, true);
@@ -1357,7 +1942,10 @@ async function startNextLoop() {
           }
           continue;
         }
-        setStatus(`Тест обработан: верно ${testResult.correct}, неверно ${testResult.incorrect} из ${testResult.total}. Жду ${autoAdvanceDelaySeconds} сек. перед продолжением…`);
+        const skippedSuffix = testResult.skipped?.length
+          ? ` Пропущено вопросов: ${testResult.skipped.length}. Остальные обработаны.`
+          : '';
+        setStatus(`Тест обработан: верно ${testResult.correct}, неверно ${testResult.incorrect} из ${testResult.total}.${skippedSuffix} Жду ${autoAdvanceDelaySeconds} сек. перед продолжением…`);
         await waitForAutoAdvanceDelay();
         if (!nextLoopActive || runToken !== nextLoopToken) break;
         const tabAfterTest = await getCurrentTab();
@@ -1415,8 +2003,21 @@ async function toggleAdminPreview() {
 retryButton.addEventListener('click', () => {
   loadQuestionsAutomatically();
 });
+termsConsentCheckbox.addEventListener('change', updateTermsAcceptButton);
+privacyConsentCheckbox.addEventListener('change', updateTermsAcceptButton);
+termsAcceptButton.addEventListener('click', acceptTerms);
 guideToggleButton.addEventListener('click', () => setFirstUseGuideVisible(true));
 guideDismissButton.addEventListener('click', dismissFirstUseGuide);
+bugReportOpenButton.addEventListener('click', openBugReportForm);
+bugReportCancel.addEventListener('click', () => {
+  bugReportPanel.hidden = true;
+  bugReportOpenButton.setAttribute('aria-expanded', 'false');
+  setBugReportStatus('');
+});
+bugReportDescription.addEventListener('input', updateBugReportSubmitState);
+bugReportPageUrl.addEventListener('input', updateBugReportSubmitState);
+bugReportConsent.addEventListener('change', updateBugReportSubmitState);
+bugReportSubmit.addEventListener('click', submitBugReport);
 telegramLoginButton.addEventListener('click', startTelegramLogin);
 telegramCheckButton.addEventListener('click', checkTelegramLogin);
 accountRefreshButton.addEventListener('click', refreshAccountStatus);
@@ -1440,13 +2041,18 @@ autoAdvanceDelaySelect.addEventListener('change', async () => {
 startNextButton.addEventListener('click', startNextLoop);
 stopNextButton.addEventListener('click', stopNextLoop);
 
-async function initialize() {
+async function initializeApplication() {
   await loadAutoAdvanceDelay();
   await loadFirstUseGuide();
   await Promise.all([loadPaymentConfig(), loadExtensionUpdateNotice()]);
   await loadSubjectCatalog();
   await loadAccountState();
   if (!accountBlocked) await loadQuestionsAutomatically();
+}
+
+async function initialize() {
+  if (!await loadTermsAcceptance()) return;
+  await initializeApplication();
 }
 
 initialize();

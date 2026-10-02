@@ -144,5 +144,6 @@ npm run db:migrate:payments
 - `GET /api/v1/payments/config` — публичный статус подключения и параметры плана.
 - `POST /api/v1/payments/create` — создаёт платёж СБП для вошедшего пользователя; требует Bearer token.
 - `POST /api/v1/payments/yookassa/webhook` — проверяет уведомление через YooKassa API и активирует доступ идемпотентно.
+- `POST /api/v1/report-bug` — принимает описание ошибки, ссылку на страницу и HTML-снимок iframe; сразу передаёт описание и `.html`-файл администратору в Telegram.
 - `GET /billing/return` — страница возврата в расширение после платёжной формы.
 - `POST /telegram/webhook` — принимает сообщения Telegram и проверяет `X-Telegram-Bot-Api-Secret-Token`.

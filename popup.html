@@ -15,8 +15,32 @@
         <p class="eyebrow">УЧЕБНЫЙ ПОМОЩНИК</p>
         <h1>AntiOpenEduBot</h1>
         <p class="subtitle">«Не надо бороться против системы — следует поставить её себе на службу» — Дуглас Адамс</p>
+        <p class="welcome-limit">Важно: автоматический режим работает только с поддерживаемыми текстовыми вопросами и стандартными полями ответа. Графические и сложные интерактивные задания автоматически не выполняются.</p>
       </div>
     </header>
+
+    <section id="terms-gate" class="terms-gate" role="dialog" aria-modal="true" aria-labelledby="terms-gate-title" hidden>
+      <div class="terms-gate-heading">
+        <p class="eyebrow">ПЕРВЫЙ ЗАПУСК</p>
+        <h2 id="terms-gate-title">Перед началом работы</h2>
+        <p>Для использования AntiOpenEduBot необходимо ознакомиться с пользовательским соглашением и отдельно подтвердить согласие на обработку персональных данных.</p>
+      </div>
+      <div class="terms-scroll" tabindex="0">
+        <h3>Ключевые условия</h3>
+        <ol>
+          <li>Сервис является программным инструментом общего назначения и не гарантирует правильность ответов, оценок, попыток или результата теста.</li>
+          <li>Пользователь самостоятельно проверяет правила курса и отвечает за допустимость автоматизации. Неверно выбранные или отправленные ответы и академические последствия не возмещаются Исполнителем, если иное не предусмотрено законом.</li>
+          <li>Автоматический режим предназначен только для поддерживаемых текстовых вопросов и стандартных полей. Графические, аудио-, видео-, формульные, перетаскиваемые и сложные интерактивные задания автоматическому выполнению не подлежат.</li>
+          <li>Стоимость и срок платного доступа показываются до оплаты. Автопродления нет. Возврат не является безусловно исключённым и рассматривается по законодательству РФ, с учётом фактически оказанных услуг и документально подтверждённых расходов.</li>
+          <li>Пользователь обязан соблюдать закон, правила образовательной платформы, права третьих лиц и не использовать расширение для атак, обхода ограничений или несанкционированного доступа.</li>
+        </ol>
+        <p>Полная редакция: <a href="docs/USER_AGREEMENT_RU.html" target="_blank" rel="noopener noreferrer">пользовательское соглашение</a>. Отдельная политика: <a href="docs/PRIVACY_POLICY_RU.html" target="_blank" rel="noopener noreferrer">обработка персональных данных</a>.</p>
+      </div>
+      <label class="terms-check"><input id="terms-consent" type="checkbox"> <span>Я ознакомился(лась) с пользовательским соглашением и принимаю его условия.</span></label>
+      <label class="terms-check"><input id="privacy-consent" type="checkbox"> <span>Я даю отдельное согласие на обработку персональных данных в соответствии с политикой.</span></label>
+      <button id="terms-accept" class="button-primary" type="button" disabled>Принять и начать работу</button>
+      <p class="terms-required">Без подтверждения работа расширения недоступна.</p>
+    </section>
 
     <section id="extension-update-notice" class="update-notice" role="status" aria-labelledby="update-notice-title" hidden>
       <div class="update-notice-copy">
@@ -28,7 +52,27 @@
 
     <div class="guide-toolbar">
       <button id="guide-toggle" class="button-secondary guide-toggle" type="button" aria-controls="first-use-guide" aria-expanded="false">Инструкция</button>
+      <button id="bug-report-open" class="button-secondary bug-report-open" type="button" aria-controls="bug-report-panel" aria-expanded="false">Сообщить о баге</button>
     </div>
+
+    <section id="bug-report-panel" class="bug-report-panel" aria-labelledby="bug-report-title" hidden>
+      <div class="guide-heading">
+        <h2 id="bug-report-title">Сообщить о баге</h2>
+        <span class="guide-badge">ПОДДЕРЖКА ПРОЕКТА</span>
+      </div>
+      <p class="support-message">Проект активно развивается. Ваши отчёты помогают находить ошибки и улучшать расширение. Спасибо за поддержку.</p>
+      <label class="bug-report-label" for="bug-report-description">Что произошло?</label>
+      <textarea id="bug-report-description" class="bug-report-description" maxlength="3500" rows="6" placeholder="Опишите, что вы ожидали и что произошло фактически"></textarea>
+      <label class="bug-report-label" for="bug-report-page-url">Ссылка на страницу с ошибкой</label>
+      <input id="bug-report-page-url" class="bug-report-page-url" type="url" maxlength="2048" placeholder="https://..." autocomplete="url" required>
+      <p id="bug-report-page" class="bug-report-page">Вставьте ссылку на страницу, где возникла ошибка.</p>
+      <label class="terms-check bug-report-consent"><input id="bug-report-consent" type="checkbox"> <span>Я понимаю, что HTML-снимок iframe и ссылка на страницу будут переданы администратору бота; в них могут содержаться данные страницы.</span></label>
+      <div class="bug-report-actions">
+        <button id="bug-report-submit" class="button-primary" type="button" disabled>Отправить отчёт</button>
+        <button id="bug-report-cancel" class="button-secondary" type="button">Отмена</button>
+      </div>
+      <p id="bug-report-status" class="bug-report-status" role="status" aria-live="polite" hidden></p>
+    </section>
 
     <section id="first-use-guide" class="first-use-guide" aria-labelledby="guide-title" hidden>
       <div class="guide-heading">
@@ -36,7 +80,8 @@
         <span class="guide-badge">ПЕРВЫЙ ЗАПУСК</span>
       </div>
       <ol class="guide-steps">
-        <li>Откройте курс OpenEdu и нужный материал в активной вкладке. Расширение найдёт вопросы в загруженном содержимом.</li>
+        <li>Откройте курс OpenEdu и нужный материал в активной вкладке. Расширение найдёт вопросы в загруженном содержимом. Автоматически обрабатываются только поддерживаемые текстовые вопросы и стандартные поля ответа.</li>
+        <li>Графические задания, изображения, схемы, перетаскивание, рисование, аудио-, видео- и сложные интерактивные элементы автоматическому выполнению не подлежат.</li>
         <li>Выберите предмет в списке. Найденные ответы отобразятся в разделе «Найденные ответы».</li>
         <li>Поиск и просмотр ответов бесплатны. Для автоматического решения тестов и перехода по материалам войдите через Telegram и оформите платный тариф.</li>
         <li>Выберите интервал от 5 до 20 секунд (по умолчанию — 10) и нажмите «Начать автоматическое решение». Для остановки нажмите «Остановить».</li>
