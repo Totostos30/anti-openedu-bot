@@ -468,6 +468,7 @@ async function sendInstallInstruction(env, chatId) {
     '📄 Инструкция по установке AntiOpenEduBot',
     '',
     '1. Скачайте CRX-файл из этого чата.',
+    'Важно: откройте инструкцию и устанавливайте расширение в Яндекс Браузере. В других браузерах расширение работать не будет.',
     '2. Откройте <a href="https://anti-openedu-api.anti-openedu-bot.workers.dev/open-extensions">chrome://extensions</a> и следуйте подсказке.',
     '3. Включите «Режим разработчика» в правом верхнем углу.',
     '4. Перетащите скачанный CRX-файл на открытую страницу расширений и подтвердите установку.',
@@ -1267,7 +1268,7 @@ async function handleTelegramWebhook(request, env) {
 }
 
 function extensionsHelpPage() {
-  const html = `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>chrome://extensions</title><style>body{font:16px/1.55 system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 20px;color:#292331}main{padding:24px;border:1px solid #e5dce9;border-radius:16px;background:#fff}code{display:block;padding:14px;margin:16px 0;background:#f5f1f7;border-radius:8px;user-select:all}button{padding:11px 16px;border:0;border-radius:9px;background:#59406b;color:#fff;font-size:15px;cursor:pointer}</style><main><h1>Открыть chrome://extensions</h1><p>Скопируйте адрес ниже и вставьте его в адресную строку браузера:</p><code id="address">chrome://extensions</code><button id="copy">Скопировать адрес</button><p id="status"></p><script>document.getElementById('copy').onclick=async()=>{try{await navigator.clipboard.writeText('chrome://extensions');document.getElementById('status').textContent='Адрес скопирован. Вставьте его в адресную строку браузера.'}catch(e){document.getElementById('status').textContent='Выделите адрес, скопируйте его и вставьте в адресную строку браузера.'}}</script></main></html>`;
+  const html = `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>chrome://extensions</title><style>body{font:16px/1.55 system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 20px;color:#292331}main{padding:24px;border:1px solid #e5dce9;border-radius:16px;background:#fff}code{display:block;padding:14px;margin:16px 0;background:#f5f1f7;border-radius:8px;user-select:all}button{padding:11px 16px;border:0;border-radius:9px;background:#59406b;color:#fff;font-size:15px;cursor:pointer}</style><main><h1>Открыть chrome://extensions</h1><p>Откройте эту страницу в Яндекс Браузере. В других браузерах расширение работать не будет. Скопируйте адрес ниже и вставьте его в адресную строку браузера:</p><code id="address">chrome://extensions</code><button id="copy">Скопировать адрес</button><p id="status"></p><script>document.getElementById('copy').onclick=async()=>{try{await navigator.clipboard.writeText('chrome://extensions');document.getElementById('status').textContent='Адрес скопирован. Вставьте его в адресную строку браузера.'}catch(e){document.getElementById('status').textContent='Выделите адрес, скопируйте его и вставьте в адресную строку браузера.'}}</script></main></html>`;
   return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 }
 
