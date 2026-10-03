@@ -468,7 +468,7 @@ async function sendInstallInstruction(env, chatId) {
     '📄 Инструкция по установке AntiOpenEduBot',
     '',
     '1. Скачайте CRX-файл из этого чата.',
-    '2. Скопируйте адрес chrome://extensions и откройте его в адресной строке браузера.',
+    '2. Откройте <a href="https://anti-openedu-api.anti-openedu-bot.workers.dev/open-extensions">chrome://extensions</a> и следуйте подсказке.',
     '3. Включите «Режим разработчика» в правом верхнем углу.',
     '4. Перетащите скачанный CRX-файл на открытую страницу расширений и подтвердите установку.',
     '',
@@ -477,7 +477,16 @@ async function sendInstallInstruction(env, chatId) {
     '',
     'Важно: расширение работает с текстовыми заданиями. Графические и сложные интерактивные задания выполняются вручную.'
   ].join('\n');
-  await sendTelegramMessage(env, chatId, instruction);
+  try {
+    await telegramApi(env, 'sendMessage', {
+      chat_id: String(chatId),
+      text: instruction,
+      parse_mode: 'HTML'
+    });
+  } catch (error) {
+    console.error('Instruction link delivery failed:', error.message);
+    await sendTelegramMessage(env, chatId, instruction.replace(/<[^>]+>/g, ''));
+  }
 }
 
 async function sendLatestExtension(env, db, chatId) {
@@ -1257,12 +1266,18 @@ async function handleTelegramWebhook(request, env) {
   return json({ ok: true });
 }
 
+function extensionsHelpPage() {
+  const html = `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>chrome://extensions</title><style>body{font:16px/1.55 system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 20px;color:#292331}main{padding:24px;border:1px solid #e5dce9;border-radius:16px;background:#fff}code{display:block;padding:14px;margin:16px 0;background:#f5f1f7;border-radius:8px;user-select:all}button{padding:11px 16px;border:0;border-radius:9px;background:#59406b;color:#fff;font-size:15px;cursor:pointer}</style><main><h1>Открыть chrome://extensions</h1><p>Скопируйте адрес ниже и вставьте его в адресную строку Chrome или Chromium:</p><code id="address">chrome://extensions</code><button id="copy">Скопировать адрес</button><p id="status"></p><script>document.getElementById('copy').onclick=async()=>{try{await navigator.clipboard.writeText('chrome://extensions');document.getElementById('status').textContent='Адрес скопирован. Вставьте его в адресную строку браузера.'}catch(e){document.getElementById('status').textContent='Выделите адрес, скопируйте его и вставьте в адресную строку браузера.'}}</script></main></html>`;
+  return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+}
+
 export default {
   async fetch(request, env) {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS_HEADERS });
       const url = new URL(request.url);
       try {
         if (request.method === 'GET' && url.pathname === '/health') return json({ ok: true });
+        if (request.method === 'GET' && url.pathname === '/open-extensions') return extensionsHelpPage();
         if (request.method === 'POST' && url.pathname === '/api/v1/report-bug') {
           return await handleBugReport(request, env);
         }
