@@ -468,7 +468,7 @@ async function sendInstallInstruction(env, chatId) {
     '📄 Инструкция по установке AntiOpenEduBot',
     '',
     '1. Скачайте CRX-файл из этого чата.',
-    '2. Откройте страницу <a href="chrome://extensions">chrome://extensions</a>.',
+    '2. Скопируйте адрес chrome://extensions и откройте его в адресной строке браузера.',
     '3. Включите «Режим разработчика» в правом верхнем углу.',
     '4. Перетащите скачанный CRX-файл на открытую страницу расширений и подтвердите установку.',
     '',
@@ -477,20 +477,7 @@ async function sendInstallInstruction(env, chatId) {
     '',
     'Важно: расширение работает с текстовыми заданиями. Графические и сложные интерактивные задания выполняются вручную.'
   ].join('\n');
-  const replyMarkup = {
-    inline_keyboard: [[{ text: 'Открыть chrome://extensions', url: 'chrome://extensions' }]]
-  };
-  try {
-    await telegramApi(env, 'sendMessage', {
-      chat_id: String(chatId),
-      text: instruction,
-      parse_mode: 'HTML',
-      reply_markup: replyMarkup
-    });
-  } catch (error) {
-    console.error('Instruction button delivery failed:', error.message);
-    await sendTelegramMessage(env, chatId, instruction);
-  }
+  await sendTelegramMessage(env, chatId, instruction);
 }
 
 async function sendLatestExtension(env, db, chatId) {
