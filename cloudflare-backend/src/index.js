@@ -468,7 +468,7 @@ async function sendInstallInstruction(env, chatId) {
     '📄 Инструкция по установке AntiOpenEduBot',
     '',
     '1. Скачайте CRX-файл из этого чата.',
-    '2. Откройте страницу chrome://extensions.',
+    '2. Откройте страницу <a href="chrome://extensions">chrome://extensions</a>.',
     '3. Включите «Режим разработчика» в правом верхнем углу.',
     '4. Перетащите скачанный CRX-файл на открытую страницу расширений и подтвердите установку.',
     '',
@@ -484,6 +484,7 @@ async function sendInstallInstruction(env, chatId) {
     await telegramApi(env, 'sendMessage', {
       chat_id: String(chatId),
       text: instruction,
+      parse_mode: 'HTML',
       reply_markup: replyMarkup
     });
   } catch (error) {
